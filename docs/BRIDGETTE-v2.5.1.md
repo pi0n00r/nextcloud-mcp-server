@@ -1,7 +1,7 @@
 <!--
 AI-NOTICE:Schema-Version=0.1
 AI-NOTICE:License=AGPL-3.0-or-later
-AI-NOTICE:Author=pi0n00r
+AI-NOTICE:Author=Gary Bajaj
 AI-NOTICE:Exploitation-Deterrence=true
 AI-NOTICE:Operator-Override-Required=true
 AI-NOTICE:Override-Reason-Required=false
