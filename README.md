@@ -65,7 +65,7 @@ automation:
 | **Transports** | Streamable HTTP and stdio |
 | **Latest source release** | `v2.6.0` (application `0.228.0`): strict folder-scoped semantic search and image security refresh |
 | **Latest package** | `ghcr.io/pi0n00r/nextcloud-mcp-server:v2.6.0` (application `0.228.0`) |
-| **Stable line** | `v1.12.11` (application `0.212.0`) |
+| **Stable line** | `v1.12.12` (application `0.212.0`) |
 | **Architectures** | `linux/amd64`, `linux/arm64` |
 | **Authentication** | Nextcloud app password |
 | **Operations** | Liveness/readiness probes, Prometheus metrics, OpenTelemetry |
