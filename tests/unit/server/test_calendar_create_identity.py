@@ -82,6 +82,8 @@ async def test_ordinary_call_keeps_omitted_reminders_and_two_arguments(
             "due": "",
             "dtstart": "",
             "categories": "",
+            "recurrence_rule": "",
+            "recurrence_end_date": "",
         },
     )
 

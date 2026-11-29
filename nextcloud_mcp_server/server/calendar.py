@@ -1324,6 +1324,8 @@ def configure_calendar_tools(mcp: MCPServer):
         dtstart: str = "",
         categories: str = "",
         reminders: list[Reminder] | None = None,
+        recurrence_rule: str = "",
+        recurrence_end_date: str = "",
         creation_uid: str | None = None,
         source_refs: list[dict[str, str]] | None = None,
         action_ref: str | None = None,
@@ -1346,6 +1348,13 @@ def configure_calendar_tools(mcp: MCPServer):
             categories: Comma-separated categories (e.g., "work,urgent")
             reminders: Ordered list of alarms. See ``nc_calendar_create_event``
                 for the shape.
+            recurrence_rule: RFC5545 RRULE making the todo recur (e.g.,
+                "FREQ=MONTHLY;BYMONTHDAY=1"). Requires ``dtstart``, which
+                anchors the series; pass the same value as ``due`` if unsure.
+            recurrence_end_date: Date (or ISO datetime) the series stops
+                recurring, written as the rule's ``UNTIL``. Inclusive. Leave
+                empty when ``recurrence_rule`` already carries ``UNTIL`` or
+                ``COUNT``.
             creation_uid: Optional owner-chosen UUID for this creation action.
                 The same UID creates once or returns the existing saved Task
                 without applying changed content. Keep it when a result is
@@ -1382,6 +1391,8 @@ def configure_calendar_tools(mcp: MCPServer):
             "due": due,
             "dtstart": dtstart,
             "categories": categories,
+            "recurrence_rule": recurrence_rule,
+            "recurrence_end_date": recurrence_end_date,
         }
         if reminders is not None:
             todo_data["reminders"] = _reminders_to_dicts(reminders)
@@ -1398,8 +1409,8 @@ def configure_calendar_tools(mcp: MCPServer):
     )
     @require_scopes("todo.write", "calendar.read")
     @instrument_tool
-    # The suppression on the signature below silences python:S107 -- 14
-    # parameters, one over Sonar's limit. On an MCP tool the parameter list IS
+    # The suppression on the signature below silences python:S107 -- 16
+    # parameters, three over Sonar's limit. On an MCP tool the parameter list IS
     # the published input schema: the rule's usual remedy, bundling them into
     # one object, would nest every optional field a level deeper for every
     # caller and every generated client. The sibling nc_calendar_update_event
@@ -1431,6 +1442,8 @@ def configure_calendar_tools(mcp: MCPServer):
         completed: Optional[str] = None,
         categories: Optional[str] = None,
         reminders: list[Reminder] | None = None,
+        recurrence_rule: str | None = None,
+        recurrence_end_date: str | None = None,
     ) -> UpdateTodoResponse:
         """Update an existing todo/task.
 
@@ -1453,6 +1466,11 @@ def configure_calendar_tools(mcp: MCPServer):
             categories: New categories (comma-separated)
             reminders: Replacement alarm list. Omit to keep the stored alarms,
                 or pass ``[]`` to clear them.
+            recurrence_rule: New RFC5545 RRULE, replacing the stored one.
+                ``""`` removes the series. The todo needs a ``dtstart``.
+            recurrence_end_date: Date the series stops recurring. Alone it
+                re-bounds the *stored* rule, replacing any ``UNTIL``/``COUNT``;
+                with a ``recurrence_rule`` that already bounds itself it raises.
             etag: The ETag you read this todo with (from nc_calendar_list_todos
                 or a previous update). The write is refused if the todo changed
                 since, so your read-modify-write cycle cannot silently discard
@@ -1489,6 +1507,10 @@ def configure_calendar_tools(mcp: MCPServer):
             todo_data["categories"] = categories
         if reminders is not None:
             todo_data["reminders"] = _reminders_to_dicts(reminders)
+        if recurrence_rule is not None:
+            todo_data["recurrence_rule"] = recurrence_rule
+        if recurrence_end_date is not None:
+            todo_data["recurrence_end_date"] = recurrence_end_date
 
         try:
             result = await client.calendar.update_todo(
