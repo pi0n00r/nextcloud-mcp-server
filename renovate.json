@@ -9,12 +9,6 @@
   },
   "packageRules": [
     {
-      "matchPackageNames": [
-        "pillow"
-      ],
-      "allowedVersions": "<12.0.0"
-    },
-    {
       "description": "pymupdf and pymupdf4llm are released in lockstep — update them together",
       "matchDatasources": ["pypi"],
       "matchPackageNames": ["pymupdf", "pymupdf4llm"],
@@ -56,6 +50,16 @@
     "managerFilePatterns": ["/^nextcloud_mcp_server/server/document_viewer\\.html$/"]
   },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Trivy scanner version in the image-scan workflow, so the scanner and its vulnerability matching don't go stale",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/image-scan\\.yml$/"
+      ],
+      "matchStrings": [
+        "#\\s?renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*version: (?<currentValue>\\S+)"
+      ]
+    },
     {
       "customType": "regex",
       "description": "Nextcloud version matrix pins in CI — each entry gets a version-specific dep name",

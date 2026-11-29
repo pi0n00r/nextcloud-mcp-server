@@ -1,6 +1,6 @@
 [project]
 name = "nextcloud-mcp-server"
-version = "0.227.1"
+version = "0.228.0"
 description = "Model Context Protocol (MCP) server for Nextcloud integration - enables AI assistants to interact with Nextcloud data"
 authors = [
     {name = "Chris Coutinho", email = "chris@coutinho.io"}
@@ -12,7 +12,7 @@ keywords = ["nextcloud", "mcp", "model-context-protocol", "llm", "ai", "claude",
 dependencies = [
     # The Nextcloud API clients (packages/nextcloud-client, a workspace member).
     # Released in lockstep: commitizen bumps this pin with the version.
-    "nextcloud-client==0.227.1",
+    "nextcloud-client==0.228.0",
     "mcp[cli] (>=2.3,<2.4)",
     "httpx2>=2.5.0",
     "jsonschema>=4.26.0,<5.0", # Personal live operation input validation
@@ -27,9 +27,9 @@ dependencies = [
     "markupsafe>=3.0", # auth/userinfo_routes.py escapes rendered identity data
     "packaging>=24.0", # capabilities.py compares advertised app versions
     # pythonvcard4 imports PIL at module level, so this is core (contacts), not
-    # semantic. The major-version cap admits Pillow 12, required by
-    # fastembed>=0.9 on Python 3.14.
-    "pillow (>=10.3.0,<13.0.0)",
+    # semantic. The cap admits Pillow 13, which fixes the Critical CVEs flagged
+    # by the image scan while retaining a deliberate major-version boundary.
+    "pillow (>=10.3.0,<14.0.0)",
     "icalendar (>=7.3.0,<7.4.0)",
     "pythonvcard4>=0.2.0", # _parse_vcard works around sharf-shawon/pythonvCard4#2 (GH #1551)
     "pydantic>=2.11.4",
