@@ -553,13 +553,11 @@ async def test_parse_process_limiter_never_zero():
 
 
 async def test_isolated_parse_uses_the_bounded_limiter(mocker):
-    """run_sync must be handed our limiter, not anyio's cpu_count default."""
-    import anyio.to_process
-
+    """The one-shot boundary must retain the configured concurrency limit."""
     from nextcloud_mcp_server.document_processors import _isolation
 
-    run_sync = mocker.patch.object(
-        anyio.to_process, "run_sync", new=mocker.AsyncMock(return_value=[])
+    one_shot = mocker.patch.object(
+        _isolation, "_run_one_shot", new=mocker.AsyncMock(return_value=[])
     )
 
     await _isolation.run_isolated_pdf_parse(
@@ -573,7 +571,7 @@ async def test_isolated_parse_uses_the_bounded_limiter(mocker):
         process_slots=2,
     )
 
-    limiter = run_sync.await_args.kwargs["limiter"]
+    limiter = one_shot.await_args.args[3]
     assert limiter.total_tokens == 2
 
 
@@ -868,13 +866,13 @@ def test_ingest_import_graph_does_not_load_pymupdf4llm():
     )
 
 
-# --- one-shot parse: no worker outlives an interactive read (Deck #1337) ------
+# --- recycled parse: no worker outlives any document (Deck #1337) -------------
 #
 # anyio pools a finished to_process worker and prunes idle ones only inside the
-# NEXT run_sync call. On an API pod there may be no next call, so the worker kept
-# its parse's peak RSS indefinitely (~640 MiB). These two tests spawn a real, but
-# trivial, worker (os.getpid) to pin both halves of that: the pooled default
-# keeps its process, and one_shot does not.
+# NEXT run_sync call. Native address-space retained by that worker also caused a
+# later 2 KiB PDF to hit the 1536 MiB RLIMIT_AS after hundreds of healthy tests.
+# These tests pin both halves: anyio's ordinary pool retains a process, while
+# Bridgette's per-document boundary does not.
 
 
 def _alive(pid: int) -> bool:
@@ -900,7 +898,43 @@ async def test_one_shot_worker_is_gone_when_the_call_returns():
     assert not _alive(pid), "the one-shot parse left its worker process running"
 
 
-async def test_one_shot_timeout_is_still_classified(monkeypatch):
+async def test_parse_uses_recycled_worker_without_caller_opt_in(monkeypatch):
+    chunks = [{"text": "ok", "metadata": {"page": 1}}]
+    seen = {}
+
+    async def one_shot(func, args, timeout_seconds, limiter):
+        seen.update(
+            func=func,
+            args=args,
+            timeout_seconds=timeout_seconds,
+            limiter=limiter,
+        )
+        return chunks
+
+    async def pooled(*args, **kwargs):
+        raise AssertionError("the parse must not use a persistent worker pool")
+
+    monkeypatch.setattr(_isolation, "_run_one_shot", one_shot)
+    monkeypatch.setattr(_isolation, "_run_classified", pooled)
+
+    result = await run_isolated_pdf_parse(
+        "/nonexistent.pdf",
+        write_images=False,
+        image_path=None,
+        graphics_limit=5000,
+        timeout_seconds=5,
+        mem_limit_mb=1536,
+        markdown_max_pages=150,
+    )
+
+    assert result == chunks
+    assert seen["func"] is _isolation._parse_pdf_worker
+    assert seen["args"][0] == "/nonexistent.pdf"
+    assert seen["timeout_seconds"] == 5
+    assert isinstance(seen["limiter"], anyio.CapacityLimiter)
+
+
+async def test_recycled_worker_timeout_is_still_classified(monkeypatch):
     """The timeout runs inside the private loop, so a hung parse is still cut off."""
 
     async def hang(*args, **kwargs):
@@ -916,12 +950,11 @@ async def test_one_shot_timeout_is_still_classified(monkeypatch):
             timeout_seconds=0.2,
             mem_limit_mb=1536,
             markdown_max_pages=150,
-            one_shot=True,
         )
     assert exc.value.reason == "timeout"
 
 
-async def test_one_shot_failure_is_still_classified(monkeypatch):
+async def test_recycled_worker_failure_is_still_classified(monkeypatch):
     async def oom(*args, **kwargs):
         raise MemoryError("rlimit hit")
 
@@ -935,20 +968,19 @@ async def test_one_shot_failure_is_still_classified(monkeypatch):
             timeout_seconds=5,
             mem_limit_mb=1536,
             markdown_max_pages=150,
-            one_shot=True,
         )
     assert exc.value.reason == "oom"
 
 
 @pytest.mark.parametrize(
-    ("options", "expected"),
+    "options",
     [
-        (None, False),
-        ({"prefer_markdown": True}, False),
-        ({"one_shot_parse": True}, True),
+        None,
+        {"prefer_markdown": True},
+        {"one_shot_parse": True},
     ],
 )
-async def test_processor_forwards_one_shot_option(monkeypatch, options, expected):
+async def test_processor_does_not_control_worker_lifetime(monkeypatch, options):
     from nextcloud_mcp_server.document_processors import pymupdf as pymupdf_proc
 
     seen = {}
@@ -962,7 +994,7 @@ async def test_processor_forwards_one_shot_option(monkeypatch, options, expected
     proc = pymupdf_proc.PyMuPDFProcessor(extract_images=False)
     await proc.process(_tiny_pdf(), "application/pdf", options=options)
 
-    assert seen["one_shot"] is expected
+    assert "one_shot" not in seen
 
 
 # --- page slicing (Deck #1337) -------------------------------------------------

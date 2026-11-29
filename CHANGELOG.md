@@ -5,6 +5,27 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.11 (2026-11-29)
+
+### Fix
+
+- **documents**: recycle the isolated PyMuPDF subprocess after every document
+  so native-library address-space retained by a previous parse cannot make a
+  later small PDF fail the fixed memory cap
+
+### Chore
+
+- **ci**: retry Nextcloud app-store installation, set the CI-only DNS-pin
+  bypass before downloads, and provision Playwright Chromium from its official
+  image and cache
+- **deps**: update the locked `ty` development dependency to `0.0.113`
+- **test stack**: update the pinned MariaDB image from `12.3.3` to `12.3.4`
+  without changing production database requirements
+- **lint**: add `actionlint` as an explicit local-only dependency
+- **ci**: update the pinned Compose action from `3.2.0` to `3.2.1`
+
+The runtime application baseline remains `0.212.0`.
+
 ## v1.12.10 (2026-11-28)
 
 ### Fix
