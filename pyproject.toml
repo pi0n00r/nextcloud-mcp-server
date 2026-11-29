@@ -222,7 +222,9 @@ nextcloud-mcp-server = "nextcloud_mcp_server.cli:cli"
 semantic = [
     "nextcloud-mcp-server[documents]", # ingest parses every indexed document
     "qdrant-client>=1.17.0",
-    "fastembed>=0.7.3", # BM25 sparse vector embeddings for hybrid search
+    # 0.9 retains the default BM25 contract while permitting Pillow 13, which
+    # carries the image-security fixes required by this maintenance release.
+    "fastembed>=0.9.0,<0.10",
     "numpy>=1.26", # vector/pca.py, vector/visualization.py
     "openai>=2.8.1",
     "boto3>=1.35.0", # Amazon Bedrock provider
