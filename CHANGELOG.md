@@ -9,13 +9,17 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
 ### Chore
 
+- **ci**: retry Nextcloud app-store installation, set the CI-only DNS-pin
+  bypass before downloads, and provision Playwright Chromium from its official
+  image and cache
 - **deps**: update the locked `ty` development dependency to `0.0.113`
 - **test stack**: update the pinned MariaDB image from `12.3.3` to `12.3.4`
   without changing production database requirements
+- **lint**: add `actionlint` as an explicit local-only dependency
 - **ci**: update the pinned Compose action from `3.2.0` to `3.2.1`
 
-This maintenance release changes build and test dependencies only. The
-application baseline remains `0.212.0`.
+This maintenance release changes only build, test, and integration setup. The
+runtime application baseline remains `0.212.0`.
 
 ## v1.12.10 (2026-11-28)
 
