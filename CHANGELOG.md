@@ -7,6 +7,12 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
 ## v1.12.11 (2026-11-29)
 
+### Fix
+
+- **documents**: recycle the isolated PyMuPDF subprocess after every document
+  so native-library address-space retained by a previous parse cannot make a
+  later small PDF fail the fixed memory cap
+
 ### Chore
 
 - **ci**: retry Nextcloud app-store installation, set the CI-only DNS-pin
@@ -18,8 +24,7 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 - **lint**: add `actionlint` as an explicit local-only dependency
 - **ci**: update the pinned Compose action from `3.2.0` to `3.2.1`
 
-This maintenance release changes only build, test, and integration setup. The
-runtime application baseline remains `0.212.0`.
+The runtime application baseline remains `0.212.0`.
 
 ## v1.12.10 (2026-11-28)
 
