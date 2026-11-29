@@ -5,6 +5,18 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.10 (2026-11-28)
+
+### Fix
+
+- **notes**: read a received shared note by its global file ID when Nextcloud
+  mounts it outside the recipient's Notes folder, while limiting the fallback
+  to received-share mounts and standard note extensions
+- **notes**: tolerate malformed DAV modification dates and short reads without
+  widening access or hiding the original Notes API result
+- **search**: retain a shared-note semantic result through the Files check only
+  when the Notes API returned 404; an explicit 403 remains a denial
+
 ## v0.212.0 (2026-11-15)
 
 ### Feat
