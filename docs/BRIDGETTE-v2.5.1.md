@@ -14,8 +14,8 @@ AI-NOTICE:Contact=https://github.com/pi0n00r/nextcloud-mcp-server/issues
 # Bridgette v2.5.1
 
 This patch release incorporates the ten upstream maintenance commits after
-Nextcloud MCP Server v0.227.1. The application version remains `0.227.1` and
-there are no runtime Python changes.
+Nextcloud MCP Server v0.227.1 and fixes accumulated address-space pressure in
+the isolated PDF parser. The application version remains `0.227.1`.
 
 The maintenance update:
 
@@ -28,6 +28,13 @@ The maintenance update:
 - advances the pinned MariaDB test image from `12.3.3` to `12.3.4`; and
 - advances the pinned Compose CI action from `3.2.0` to `3.2.1` and adds
   `actionlint` as an explicit local-only lint dependency.
+
+The PDF parser now recycles its memory-capped subprocess after every document.
+Previously AnyIO retained a worker's native-library high-water state below the
+fixed `RLIMIT_AS` ceiling; after hundreds of healthy parses, a later 2 KiB PDF
+could be misclassified as out of memory. Per-document recycling preserves the
+1536 MiB safety cap and concurrency limiter without carrying address-space
+pressure into the next document.
 
 The complete hosted matrix covers Nextcloud 33 and 34, both authentication
 modes, and the Personal single-user NC34 release gate. Bridgette's
