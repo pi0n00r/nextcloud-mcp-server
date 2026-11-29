@@ -12,12 +12,12 @@ The worker function is module-level (picklable) so ``anyio.to_process`` can run 
 in its process pool.
 
 That pool keeps a finished worker alive for reuse, and anyio only prunes idle
-workers inside the *next* ``run_sync`` call. On the ingest fleet the next call
-comes quickly. On an API pod it may never come, so the worker lingers holding its
-parse's high-water RSS: ~640 MiB after one markdown read of a 114-page PDF,
-pinning the API container at ~94% of its 1 GiB limit (Deck #1337). Interactive
-callers therefore pass ``one_shot=True``, which runs the call on a private event
-loop whose exit tears its pool down (see :func:`_run_one_shot`).
+workers inside the *next* ``run_sync`` call. Reuse is unsafe even on a busy
+ingest process: native mappings and allocator high-water state accumulate below
+the fixed ``RLIMIT_AS`` ceiling, so a later tiny healthy PDF can raise
+``MemoryError``. Every parse therefore runs on a private event loop whose exit
+tears its pool down (see :func:`_run_one_shot`). The process-start cost is the
+price of making the address-space limit apply to each document independently.
 """
 
 import functools
@@ -510,7 +510,6 @@ async def run_isolated_pdf_parse(
     mem_limit_mb: int,
     markdown_max_pages: int,
     process_slots: int = 2,
-    one_shot: bool = False,
 ) -> list[dict[str, Any]]:
     """Parse a PDF in an isolated worker subprocess with a memory cap and timeout.
 
@@ -526,8 +525,9 @@ async def run_isolated_pdf_parse(
     means "never run to_markdown", so a default would silently pick a parse mode
     for any caller that forgot to pass one.
 
-    ``one_shot`` (interactive reads) guarantees the subprocess exits when the call
-    returns. See the module docstring for why the pooled default is wrong there.
+    The subprocess always exits when the call returns. See the module docstring
+    for why reusing a parse worker makes the per-document address-space cap
+    unreliable after earlier native-library allocations.
     """
     args = (
         source_path,
@@ -537,10 +537,12 @@ async def run_isolated_pdf_parse(
         mem_limit_mb,
         markdown_max_pages,
     )
-    limiter = parse_process_limiter(process_slots)
-    if one_shot:
-        return await _run_one_shot(_parse_pdf_worker, args, timeout_seconds, limiter)
-    return await _run_classified(_parse_pdf_worker, args, timeout_seconds, limiter)
+    return await _run_one_shot(
+        _parse_pdf_worker,
+        args,
+        timeout_seconds,
+        parse_process_limiter(process_slots),
+    )
 
 
 async def slice_pdf_pages(
