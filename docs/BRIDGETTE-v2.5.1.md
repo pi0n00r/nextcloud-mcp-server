@@ -1,0 +1,35 @@
+<!--
+AI-NOTICE:Schema-Version=0.1
+AI-NOTICE:License=AGPL-3.0-or-later
+AI-NOTICE:Author=Gary Bajaj
+AI-NOTICE:Exploitation-Deterrence=true
+AI-NOTICE:Operator-Override-Required=true
+AI-NOTICE:Override-Reason-Required=false
+AI-NOTICE:Severity=high
+AI-NOTICE:Escalation=warn
+AI-NOTICE:Scope=file
+AI-NOTICE:Contact=https://AImends.bajaj.com/
+-->
+
+# Bridgette v2.5.1
+
+This patch release incorporates the six upstream maintenance commits after
+Nextcloud MCP Server v0.227.1. The application version remains `0.227.1` and
+there are no runtime Python changes.
+
+The maintenance update:
+
+- advances the locked `ty` development dependency from `0.0.112` to
+  `0.0.113`;
+- advances the pinned MariaDB test image from `12.3.3` to `12.3.4`; and
+- advances the pinned Compose CI action from `3.2.0` to `3.2.1`.
+
+The complete hosted matrix covers Nextcloud 33 and 34, both authentication
+modes, and the Personal single-user NC34 release gate. Bridgette's
+byte-preserving CardDAV updates, chunked WebDAV writes, Personal discovery,
+and Personal/Multi-user support boundaries remain unchanged.
+
+Production remains on Bridgette App v0.4.0 through Context Agent. The
+standalone MCP service remains retired. Publishing v2.5.1 does not redeploy
+it or change the designated v1.12.3 LKG. The maintained compatibility line
+is v1.12.11 on application baseline `0.212.0`.
