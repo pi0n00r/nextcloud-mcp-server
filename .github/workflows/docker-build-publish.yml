@@ -17,14 +17,14 @@ on:
       tag:
         description: Exact immutable package tag to publish
         required: true
-        default: v1.12.10
+        default: v1.12.11
         type: string
 
 env:
   IMAGE_NAME: ghcr.io/pi0n00r/nextcloud-mcp-server
-  PACKAGE_TAG: v1.12.10
+  PACKAGE_TAG: v1.12.11
   PACKAGE_VERSION: 0.212.0
-  PACKAGE_REVISION: f45601047a4fd43c211d8d0eb3859a5d50cc69bc
+  PACKAGE_REVISION: 43702fc7738899faefe84d850abf92a4014e7326
 
 jobs:
   publish:
@@ -151,7 +151,7 @@ jobs:
             org.opencontainers.image.version=${{ env.PACKAGE_TAG }}
             org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
             org.opencontainers.image.title=nextcloud-mcp-server
-            org.opencontainers.image.description=Bridgette v1.12.10 maintenance package for nextcloud-mcp-server 0.212.0
+            org.opencontainers.image.description=Bridgette v1.12.11 maintenance package for nextcloud-mcp-server 0.212.0
 
       - name: Record immutable package digest
         run: |
