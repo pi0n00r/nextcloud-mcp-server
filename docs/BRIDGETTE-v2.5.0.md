@@ -29,6 +29,11 @@ dependencies are included. Bridgette's byte-preserving CardDAV updates,
 chunked WebDAV writes, Personal discovery, and Personal/Multi-user support
 boundaries remain intact.
 
+Authentication integration CI now mounts its already-built OIDC source and
+replays the idempotent auth hooks after Nextcloud is healthy. The gate fails
+closed when either required app or the Keycloak provider is absent, avoiding
+opaque downstream 401 failures after an earlier app-store network error.
+
 The complete hosted matrix passed for Nextcloud 33 and 34, including the
 Personal single-user NC34 lane and named Personal release gate. The first
 NC34 Keycloak run could not resolve `github.com` while installing its
