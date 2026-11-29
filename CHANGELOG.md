@@ -5,6 +5,29 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.12 (2026-11-29)
+
+### Fix
+
+- **search**: resolve every semantic `path_prefixes` folder and scope results
+  to its descendants instead of falling back to a text match
+- **search**: report missing folders and authorization or server failures as
+  errors instead of silently widening the requested search
+- **api**: apply the same folder-boundary contract to the HTTP search APIs
+- **docker**: install current Debian security updates, remove unused vulnerable
+  base-image `pip` copies, and permit Pillow 13 in Python 3.14 images
+- **deps**: advance FastEmbed to the compatible 0.9 line so the stable image can
+  use Pillow 13 without changing its default BM25 behavior
+
+### Chore
+
+- **ci**: add a pinned Trivy workflow that rejects fixable High and Critical
+  findings in the published image
+
+The application baseline remains `0.212.0`. This release intentionally changes
+the error contract for `path_prefixes`: callers must handle a missing or
+unresolvable folder instead of relying on the old text-match fallback.
+
 ## v1.12.11 (2026-11-29)
 
 ### Fix
