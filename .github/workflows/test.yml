@@ -330,9 +330,10 @@ jobs:
         with:
           node-version: 26
 
-      # TEMPORARY: oidc is mounted from its submodule (group scope limits are
-      # unreleased). The post-installation hook only uses the mount once it is
-      # built; lanes that skip this step fall back to the app store.
+      # TEMPORARY: docker-compose.ci.yml mounts oidc from its submodule (group
+      # scope limits are unreleased). The post-installation hook only uses the
+      # mount once it is built; lanes that skip this step fall back to the app
+      # store.
       - name: Build OIDC app
         if: matrix.mode != 'single-user'
         run: |
@@ -369,7 +370,9 @@ jobs:
       - name: Run docker compose
         uses: hoverkraft-tech/compose-action@b659c744ee9bed25aea2307c017ad849bd104433 # v3.2.0
         with:
-          compose-file: "./docker-compose.yml"
+          compose-file: |
+            ./docker-compose.yml
+            ./docker-compose.ci.yml
           compose-flags: "--profile ${{ matrix.profile }} ${{ matrix.extra-compose-profiles }}"
           up-flags: "--build"
         env:
@@ -424,6 +427,42 @@ jobs:
             sleep 5
           done
           echo "Nextcloud is ready."
+
+      # A transient app-store/DNS failure in any earlier post-installation
+      # hook must not leave the auth lanes running against a partially
+      # initialized Nextcloud. Re-run the idempotent auth hooks after the
+      # server is healthy; oidc comes from the built, read-only CI mount while
+      # user_oidc gets bounded retries if Nextcloud still needs to fetch it.
+      - name: Ensure required OIDC apps
+        if: matrix.mode == 'login-flow' || matrix.mode == 'keycloak' || matrix.mode == 'login-flow-ldap'
+        run: |
+          docker compose exec -T app \
+            bash /docker-entrypoint-hooks.d/post-installation/10-install-oidc-app.sh
+
+          for attempt in 1 2 3; do
+            if docker compose exec -T app \
+              bash /docker-entrypoint-hooks.d/post-installation/10-install-user_oidc-app.sh; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::user_oidc initialization failed after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::user_oidc initialization attempt ${attempt} failed; retrying"
+            sleep 5
+          done
+
+          apps=$(docker compose exec -T app php occ app:list --output=json)
+          jq -e '
+            (.enabled.oidc | type == "string") and
+            (.enabled.user_oidc | type == "string")
+          ' <<<"$apps" >/dev/null
+
+      - name: Ensure login-flow static OIDC client
+        if: matrix.mode == 'login-flow' || matrix.mode == 'login-flow-ldap'
+        run: |
+          docker compose exec -T app \
+            bash /docker-entrypoint-hooks.d/before-starting/27-create-login-flow-mcp-client.sh
 
       # Provision a GreenMail-backed Mail account for the Mail integration tests
       # (single-user lane only; the `mail` profile started GreenMail above).
@@ -482,21 +521,32 @@ jobs:
           done
           echo "Keycloak is ready."
 
+          docker compose exec -T app \
+            bash /docker-entrypoint-hooks.d/post-installation/15-setup-keycloak-provider.sh
+
       - name: Verify OIDC configuration
         if: matrix.mode == 'login-flow' || matrix.mode == 'keycloak' || matrix.mode == 'login-flow-ldap'
         run: |
           echo "=== OIDC Discovery ==="
-          curl -s http://localhost:8080/.well-known/openid-configuration | jq .
-          echo "=== OIDC App Status ==="
-          docker compose exec -T app php occ app:list --output=json 2>/dev/null | jq '.enabled.oidc // "NOT INSTALLED"'
+          discovery=$(curl --fail --silent --show-error \
+            http://localhost:8080/.well-known/openid-configuration)
+          jq -e '.issuer and .authorization_endpoint' <<<"$discovery"
+          echo "=== OIDC app status ==="
+          apps=$(docker compose exec -T app php occ app:list --output=json)
+          jq -e '{oidc: .enabled.oidc, user_oidc: .enabled.user_oidc} |
+            (.oidc | type == "string") and (.user_oidc | type == "string")' \
+            <<<"$apps"
 
       - name: Verify Keycloak realm
         if: matrix.mode == 'keycloak'
         run: |
           echo "=== Keycloak Realm Discovery ==="
-          curl -s http://localhost:8888/realms/nextcloud-mcp/.well-known/openid-configuration | jq .
+          curl --fail --silent --show-error \
+            http://localhost:8888/realms/nextcloud-mcp/.well-known/openid-configuration | jq .
           echo "=== Keycloak Provider in Nextcloud ==="
-          docker compose exec -T app php occ user_oidc:provider keycloak 2>/dev/null || echo "Provider not yet configured"
+          provider=$(docker compose exec -T app php occ user_oidc:provider keycloak)
+          grep -Eq '\|[[:space:]]+keycloak[[:space:]]+\|' <<<"$provider"
+          printf '%s\n' "$provider"
 
       - name: Run tests (${{ matrix.mode }})
         env:
