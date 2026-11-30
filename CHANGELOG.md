@@ -5,6 +5,19 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.14 (2026-11-30)
+
+### Fix
+
+- **contacts**: list an address book whose URI is the same as the current
+  username instead of mistaking it for the CardDAV home collection
+- **contacts**: identify the CardDAV home collection by its decoded path suffix
+  so subdirectory installs, absolute URLs, and percent-encoded principals are
+  handled correctly
+
+The application baseline remains `0.212.0`. This stable backport retains
+Bridgette's byte-preserving vCard writes and mandatory strong-ETag safeguards.
+
 ## v1.12.13 (2026-11-30)
 
 ### Feat
