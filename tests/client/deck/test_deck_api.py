@@ -163,6 +163,56 @@ async def test_deck_update_board(mocker):
     assert call_args[1]["json"]["title"] == "Updated Board"
 
 
+@pytest.mark.parametrize(
+    "participant_response",
+    [
+        "bob",
+        {
+            "primaryKey": "bob",
+            "uid": "bob",
+            "displayname": "Bob",
+        },
+    ],
+)
+async def test_deck_add_acl_rule_accepts_participant_response_shapes(
+    mocker, participant_response
+):
+    """Deck returns either a username or a user object across supported versions."""
+    mock_response = create_mock_response(
+        status_code=200,
+        json_data={
+            "id": 7,
+            "participant": participant_response,
+            "type": 0,
+            "boardId": 123,
+            "permissionEdit": False,
+            "permissionShare": False,
+            "permissionManage": False,
+            "owner": False,
+        },
+    )
+    mock_client = mocker.AsyncMock(spec=httpx2.AsyncClient)
+    mock_make_request = mocker.patch.object(
+        DeckClient, "_make_request", return_value=mock_response
+    )
+
+    client = DeckClient(mock_client, "testuser")
+    acl = await client.add_acl_rule(
+        board_id=123,
+        type=0,
+        participant="bob",
+        permission_edit=False,
+        permission_share=False,
+        permission_manage=False,
+    )
+
+    if isinstance(acl.participant, str):
+        assert acl.participant == "bob"
+    else:
+        assert acl.participant.uid == "bob"
+    assert mock_make_request.call_args[1]["json"]["participant"] == "bob"
+
+
 async def test_deck_get_board_nonexistent(mocker):
     """Test that getting a non-existent board raises HTTPStatusError."""
     error_response = create_mock_error_response(404, "Board not found")

@@ -22,6 +22,11 @@ mistaken for the CardDAV home collection. Home discovery now compares the
 decoded URL path as a suffix, which also handles subdirectory installations,
 absolute URLs, and percent-encoded principals.
 
+The NC34 release gate also exposed a Deck API compatibility difference: ACL
+creation can return the participant as either a username or a full user object.
+Bridgette now accepts both response shapes while preserving the richer object
+when Nextcloud supplies it.
+
 The merge retains Bridgette's byte-preserving vCard mutation path, mandatory
 strong-ETag safeguards, structured-name fidelity, and lossless contact fields.
 The upstream regression cases run against those stricter contracts.
