@@ -33,6 +33,7 @@ jobs:
       contents: read
       packages: write
       checks: read
+      actions: read
     steps:
       - name: Validate exact immutable tag
         env:
@@ -125,9 +126,9 @@ jobs:
           secrets: |
             AI_NOTICE_PRIVATE_L1_FILE=${{ secrets.AI_NOTICE_PRIVATE_L1_FILE }}
 
-      # Publication is separate from pull-request CI. Resolve the exact
-      # immutable revision and require its named Personal gate before acquiring
-      # registry credentials or uploading any layer.
+      # Current releases require the named aggregate gate. Stable tags created
+      # before that job existed must instead have a successful exact-SHA Tests
+      # dispatch and exact-SHA NC34 Personal integration check.
       - name: Require successful Personal release gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -138,7 +139,7 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/commits/${PACKAGE_REVISION}/check-runs?check_name=Personal%20release%20gate&filter=latest")
-          if ! jq -e '
+          if jq -e '
             .total_count == 1 and
             (.check_runs | length) == 1 and
             .check_runs[0].name == "Personal release gate" and
@@ -146,9 +147,41 @@ jobs:
             .check_runs[0].status == "completed" and
             .check_runs[0].conclusion == "success"
           ' <<<"$response" >/dev/null; then
+            exit 0
+          fi
+
+          if [[ "$PACKAGE_TAG" != v1.12.* ]]; then
             echo "Personal release gate is missing or not successful for $PACKAGE_REVISION." >&2
             exit 1
           fi
+
+          test_runs=$(curl --fail-with-body --silent --show-error \
+            --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/test.yml/runs?head_sha=${PACKAGE_REVISION}&event=workflow_dispatch&status=success")
+          nc34=$(curl --fail-with-body --silent --show-error \
+            --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/commits/${PACKAGE_REVISION}/check-runs?check_name=integration%20%28single-user%20%2F%20nc34%29&filter=latest")
+          jq -e '
+            any(.workflow_runs[];
+              .head_sha == env.PACKAGE_REVISION and
+              .event == "workflow_dispatch" and
+              .status == "completed" and
+              .conclusion == "success")
+          ' <<<"$test_runs" >/dev/null || { echo "Stable exact-SHA Tests dispatch is missing or unsuccessful." >&2; exit 1; }
+          jq -e '
+            .total_count == 1 and
+            (.check_runs | length) == 1 and
+            .check_runs[0].head_sha == env.PACKAGE_REVISION and
+            .check_runs[0].status == "completed" and
+            .check_runs[0].conclusion == "success"
+          ' <<<"$nc34" >/dev/null || { echo "Stable exact-SHA NC34 Personal check is missing or unsuccessful." >&2; exit 1; }
+          echo "Qualified legacy stable source through exact-SHA Tests and NC34 Personal checks."
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
