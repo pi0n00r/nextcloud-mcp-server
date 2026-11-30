@@ -50,7 +50,7 @@ class DeckLabel(BaseModel):
 
 class DeckACL(BaseModel):
     id: int
-    participant: DeckUser
+    participant: Union[str, DeckUser]
     type: int
     boardId: int
     permissionEdit: bool
