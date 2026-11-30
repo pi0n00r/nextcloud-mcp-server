@@ -40,7 +40,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from datetime import date
 from typing import Any, Iterable, Optional
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 from httpx2 import HTTPStatusError
 from pythonvCard4.vcard import Contact, escape_text, unfold_lines
@@ -592,12 +592,20 @@ class ContactsClient(BaseNextcloudClient):
                 continue
             href_text = href.text or ""
             if not href_text.endswith("/"):
+                continue  # Skip non-addressbook resources
+
+            # Skip the addressbook home collection itself. Compare the full
+            # path rather than the last segment so an addressbook whose URI
+            # equals the principal/username is still listed (GH #1998).
+            # Match as a path suffix so subdirectory installs, absolute URLs
+            # and percent-encoded principals are handled too.
+            href_path = unquote(urlparse(href_text).path).rstrip("/")
+            if href_path.endswith(carddav_path):
                 continue
+
+            # Extract addressbook name from href
             addressbook_name = href_text.rstrip("/").split("/")[-1]
-            if (
-                not addressbook_name
-                or addressbook_name == self._principal_or_username()
-            ):
+            if not addressbook_name:
                 continue
             propstat = response_elem.find(".//d:propstat", ns)
             if propstat is None:
