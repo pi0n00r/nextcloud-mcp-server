@@ -592,12 +592,17 @@ class ContactsClient(BaseNextcloudClient):
                 continue
             href_text = href.text or ""
             if not href_text.endswith("/"):
+                continue  # Skip non-addressbook resources
+
+            # Skip the addressbook home collection itself. Compare the full
+            # path rather than the last segment so an addressbook whose URI
+            # equals the principal/username is still listed (GH #1998).
+            if href_text.rstrip("/") == carddav_path:
                 continue
+
+            # Extract addressbook name from href
             addressbook_name = href_text.rstrip("/").split("/")[-1]
-            if (
-                not addressbook_name
-                or addressbook_name == self._principal_or_username()
-            ):
+            if not addressbook_name:
                 continue
             propstat = response_elem.find(".//d:propstat", ns)
             if propstat is None:
