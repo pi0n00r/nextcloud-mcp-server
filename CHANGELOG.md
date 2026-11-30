@@ -5,6 +5,22 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.13 (2026-11-30)
+
+### Feat
+
+- **calendar**: create recurring CalDAV todos with an RFC 5545 recurrence rule
+  and optional recurrence end date
+- **calendar**: update or clear an existing todo recurrence rule and end date
+  while preserving the stable branch's mandatory strong-ETag write contract
+
+### Fix
+
+- **calendar**: keep semicolons out of generated recurrence descriptions so
+  rule summaries remain unambiguous
+
+The application baseline remains `0.212.0`.
+
 ## v1.12.12 (2026-11-29)
 
 ### Fix
