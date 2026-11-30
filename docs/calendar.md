@@ -331,7 +331,6 @@ Two bounds worth knowing: the backlog is searched over the last three years, so
 recurrence cannot be resolved at all (no `DTSTART` to anchor the rule, or an
 unexpandable rule) every field above is omitted rather than guessed.
 
-
 ### Native source/action ownership
 
 The optional `source_refs`, `action_ref` and `action_descriptor` fields expose
@@ -341,3 +340,25 @@ and dispatches the unchanged proposed Task content with `creation_uid`.
 Unconsumed owner metadata is rejected before DAV access, so it cannot appear to
 provide deduplication when no owner has resolved it. Ordinary callers that omit
 these optional fields retain the existing behavior.
+
+### Creating and changing a recurring todo
+
+`nc_calendar_create_todo` and `nc_calendar_update_todo` take the same
+`recurrence_rule` / `recurrence_end_date` pair as the event tools. A recurring
+todo needs a `dtstart`: RFC 5545 anchors the rule there, and the expansion above
+has nothing to resolve without it, so a rule without one is rejected.
+
+```python
+# Rent is due on the 1st of every month, until the end of the year
+await nc_calendar_create_todo(
+    calendar_name="Personal",
+    summary="Pay rent",
+    dtstart="2026-01-01",
+    due="2026-01-01",
+    recurrence_rule="FREQ=MONTHLY;BYMONTHDAY=1",
+    recurrence_end_date="2026-12-31",
+)
+```
+
+On update, `recurrence_rule=""` removes the series, and `recurrence_end_date`
+alone re-bounds the stored rule. A todo updated without either keeps its rule.
