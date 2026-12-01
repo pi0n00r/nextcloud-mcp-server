@@ -14,6 +14,7 @@ import importlib.util
 import logging
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
@@ -22,9 +23,20 @@ from hypothesis import strategies as st
 from mcp.server.elicitation import AcceptedElicitation, DeclinedElicitation
 from pydantic import ValidationError
 
-from nextcloud_mcp_server.server import document_viewer as dv
+from nextcloud_mcp_server.apps import (
+    EFFECT_META_KEY,
+    SCOPES_META_KEY,
+    VERSION_META_KEY,
+    build_apps,
+)
+from nextcloud_mcp_server.apps.document_viewer import tools as dv
 
 pytestmark = pytest.mark.unit
+
+
+def _viewer_apps():
+    """The extension as a vector-sync deployment builds it."""
+    return build_apps(SimpleNamespace(vector_sync_enabled=True))  # ty: ignore[invalid-argument-type]
 
 
 def _pdf(lines: list[str]) -> bytes:
@@ -323,6 +335,8 @@ def stub(mocker):
     point = mocker.MagicMock(
         payload={
             "chunk_index": 0,
+            "chunk_start_offset": 0,
+            "chunk_end_offset": 14,
             "page_number": 1,
             "page_count": 1,
             "excerpt": "Name: Jane Doe",
@@ -400,6 +414,43 @@ async def test_open_document_says_when_the_chunk_list_is_truncated(stub, mocker)
     mocker.patch.object(dv, "MAX_CHUNKS", 1)
     res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
     assert "Only the first 1 chunks are listed." in res.content[0].text
+
+
+@pytest.mark.parametrize(
+    ("args", "focus"),
+    [
+        ({"chunk_index": 0}, 0),
+        ({"chunk_index": 5}, None),  # not in the index: open unfocused
+        ({"chunk_start": 0, "chunk_end": 14}, 0),
+        ({"chunk_start": 0, "chunk_end": 15}, None),  # stale link: no near match
+        ({"chunk_index": 0, "chunk_start": 5, "chunk_end": 9}, 0),  # index wins
+        ({}, None),
+    ],
+)
+async def test_open_document_resolves_the_focus_chunk(stub, mocker, args, focus):
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7, **args)
+    assert res.structured_content["focus_chunk"] == focus
+
+
+def test_a_chunk_indexed_without_offsets_never_matches_an_offset_link():
+    chunks = [{"index": 0, "start": None, "end": None}]
+    assert dv._focus_chunk(chunks, None, 0, 0) is None
+
+
+async def test_open_document_needs_both_offsets(stub, mocker):
+    with pytest.raises(ValueError, match="together"):
+        await dv.open_document(ctx=mocker.MagicMock(), file_id=7, chunk_start=0)
+    stub.webdav.find_files_by_ids.assert_not_called()
+
+
+def test_open_document_publishes_the_focus_arguments_astrolabe_reads():
+    """Astrolabe picks focus-by-offset from these names in tools/list (ADR-043 §5)."""
+    from mcp.server.mcpserver.tools import Tool
+
+    props = Tool.from_function(dv.open_document).parameters["properties"]
+    assert {"chunk_start", "chunk_end"} <= props.keys()
+    bound = props["chunk_index"]["anyOf"][0]
+    assert (bound["minimum"], bound["maximum"]) == (0, 1_000_000)
 
 
 # --- detect_personal_data ----------------------------------------------------------
@@ -522,6 +573,50 @@ async def test_open_document_says_whether_detection_is_available(
     assert res.structured_content["detect_available"] is available
 
 
+@pytest.mark.parametrize(
+    ("scopes", "can_save"),
+    [({"files.read", "files.write"}, True), ({"files.read"}, False)],
+)
+async def test_open_document_says_whether_the_user_can_save(
+    stub, mocker, scopes, can_save
+):
+    """can.save mirrors apply_changes' scope gate, so the view hides a save that would fail."""
+    auth = "nextcloud_mcp_server.auth.scope_authorization"
+    mocker.patch(
+        f"{auth}.get_settings",
+        return_value=mocker.MagicMock(
+            enable_login_flow=False, oidc_resource_server_id=None
+        ),
+    )
+    # The verified token both gates open_document (files.read) and feeds can.save.
+    mocker.patch(
+        f"{auth}.get_access_token", return_value=SimpleNamespace(scopes=scopes)
+    )
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    assert res.structured_content["can"] == {"save": can_save}
+
+
+async def test_open_document_links_to_the_file_in_nextcloud(stub, mocker):
+    mocker.patch.object(dv, "browser_base", return_value="https://cloud.example")
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    link = "https://cloud.example/index.php/f/7"
+    assert res.structured_content["deep_link"] == link
+    assert f"Open in Nextcloud: {link}" in res.content[0].text
+
+
+async def test_open_document_omits_the_link_without_a_browser_base(stub, mocker):
+    mocker.patch.object(dv, "browser_base", return_value=None)
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    assert res.structured_content["deep_link"] is None
+    assert "Open in Nextcloud" not in res.content[0].text
+
+
+def test_can_save_uses_apply_changes_own_scopes():
+    from nextcloud_mcp_server.auth import get_required_scopes
+
+    assert get_required_scopes(dv.apply_changes) == list(dv.SAVE_SCOPES)
+
+
 # --- preview_changes / apply_changes -------------------------------------------
 
 
@@ -566,28 +661,82 @@ def test_every_viewer_tool_publishes_the_scopes_it_enforces():
     """A host's proxy mints each call's token from _meta; it must match the gate."""
     from nextcloud_mcp_server.auth import get_required_scopes
 
-    bindings = dv.apps.tools()
+    bindings = _viewer_apps().tools()
     assert len(bindings) == 5
     for b in bindings:
-        published = b.meta[dv.SCOPES_META_KEY]
+        published = b.meta[SCOPES_META_KEY]
         assert published == get_required_scopes(b.fn) and published, b.fn.__name__
     write = {
-        b.fn.__name__ for b in bindings if "files.write" in b.meta[dv.SCOPES_META_KEY]
+        b.fn.__name__ for b in bindings if "files.write" in b.meta[SCOPES_META_KEY]
     }
     assert write == {"apply_changes"}
 
 
 def test_the_viewer_resource_publishes_every_scope_its_tools_need():
     """A host lists the viewer's tools with these; the IdP trims them per user."""
-    (binding,) = dv.apps.resources()
+    apps = _viewer_apps()
+    (binding,) = apps.resources()
     meta = binding.resource.meta
-    union = {s for b in dv.apps.tools() for s in b.meta[dv.SCOPES_META_KEY]}
-    assert meta[dv.SCOPES_META_KEY] == sorted(union) == ["files.read", "files.write"]
+    union = {s for b in apps.tools() for s in b.meta[SCOPES_META_KEY]}
+    assert meta[SCOPES_META_KEY] == sorted(union) == ["files.read", "files.write"]
     assert meta["ui"]["csp"]["resourceDomains"] == ["https://cdnjs.cloudflare.com"]
 
 
+def test_every_viewer_tool_carries_the_view_version_and_its_effect():
+    """A host checks freshness from tools/list; the version must match resources/read."""
+    apps = _viewer_apps()
+    (binding,) = apps.resources()
+    version = binding.resource.meta[VERSION_META_KEY]
+    assert re.fullmatch(r"[0-9a-f]{16}", version)
+    effects = {}
+    for b in apps.tools():
+        assert b.meta[VERSION_META_KEY] == version, b.fn.__name__
+        effects[b.fn.__name__] = b.meta[EFFECT_META_KEY]
+        read_only = b.kwargs["annotations"].read_only_hint
+        assert read_only is (b.meta[EFFECT_META_KEY] == "read"), b.fn.__name__
+    assert effects.pop("apply_changes") == "copy"
+    assert set(effects.values()) == {"read"}
+
+
+@pytest.mark.parametrize("vector_sync", [True, False])
+def test_the_server_registers_the_viewer_with_or_without_vector_sync(vector_sync):
+    """ADR-043 §2: the viewer needs pymupdf, not the index; _app_extensions imports it."""
+    from nextcloud_mcp_server.app import _app_extensions
+
+    settings = SimpleNamespace(vector_sync_enabled=vector_sync)
+    (apps,) = _app_extensions(settings)  # ty: ignore[invalid-argument-type]
+    assert "open_document" in {b.fn.__name__ for b in apps.tools()}
+
+
+async def test_open_document_without_vector_sync_skips_the_index(stub, mocker):
+    """No Qdrant call, no chunks, and the launch text says why."""
+    mocker.patch.object(
+        dv, "get_settings", return_value=mocker.MagicMock(vector_sync_enabled=False)
+    )
+    qdrant = mocker.patch.object(dv, "get_qdrant_client")
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    qdrant.assert_not_called()
+    assert res.structured_content["chunks"] == []
+    assert res.structured_content["page_count"] is None
+    assert "no search index on this server" in res.content[0].text
+
+
+async def test_open_document_says_an_unindexed_file_is_not_indexed_yet(stub, mocker):
+    stub_qdrant = mocker.MagicMock()
+    stub_qdrant.scroll = mocker.AsyncMock(return_value=([], None))
+    mocker.patch.object(
+        dv, "get_qdrant_client", mocker.AsyncMock(return_value=stub_qdrant)
+    )
+    mocker.patch.object(
+        dv, "get_settings", return_value=mocker.MagicMock(vector_sync_enabled=True)
+    )
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    assert res.structured_content["chunks"] == []
+    assert "0 indexed chunks (file not indexed yet)" in res.content[0].text
+
+
 def test_the_viewer_tools_are_app_only():
-    tools = {b.fn.__name__: b for b in dv.apps.tools()}
+    tools = {b.fn.__name__: b for b in _viewer_apps().tools()}
     for name in (
         "detect_personal_data",
         "preview_changes",
