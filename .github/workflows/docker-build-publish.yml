@@ -17,14 +17,14 @@ on:
       tag:
         description: Exact immutable package tag to publish
         required: true
-        default: v2.10.0
+        default: v2.10.1
         type: string
 
 env:
   IMAGE_NAME: ghcr.io/pi0n00r/nextcloud-mcp-server
-  PACKAGE_TAG: v2.10.0
-  PACKAGE_VERSION: 0.237.0
-  PACKAGE_REVISION: a38496e34b2c7262bf2ed81d39b348395f0a06a7
+  PACKAGE_TAG: v2.10.1
+  PACKAGE_VERSION: 0.237.2
+  PACKAGE_REVISION: fb2dcae54e2d766023c4faadf6c1ac7ba8499a8b
 
 jobs:
   publish:
