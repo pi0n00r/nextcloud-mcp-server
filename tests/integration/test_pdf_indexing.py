@@ -30,6 +30,7 @@ pytestmark = pytest.mark.integration
 # there the root task lives as long as the server.
 ONE_SHOT = {"one_shot_parse": True}
 
+
 def create_test_pdf() -> bytes:
     """Create a small test PDF with multiple pages."""
     doc = pymupdf.open()
