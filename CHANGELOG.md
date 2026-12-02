@@ -5,6 +5,68 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v0.237.0 (2026-12-02)
+
+### Feat
+
+- **apps**: record viewer for indexed notes, Deck cards, news and mail (ADR-043 §10)
+
+### Fix
+
+- **auth**: tools/list hides an any_scope tool from a caller holding none of its scopes
+- **apps**: bridge dispatches only own handlers and answers ping only with an id (round-3 review)
+- **apps**: any_scope floor, scope check first, justify the bridge's postMessage target (round-2 review)
+- **apps**: publish open_record's read scopes and check one per call; say when a passage is past the cut (round-1 review)
+
+## v0.236.0 (2026-12-02)
+
+### Feat
+
+- **sar**: export text-layer PDFs as the redacted original
+
+### Fix
+
+- **sar**: blank every image and fall back on text outside the visible page
+- **sar**: drop a failed item's spooled original at once; test hidden layers, page XMP and ActualText
+- **redaction**: strip page XMP, optional-content properties and layer names; pin ActualText
+- **sar**: export a PDF whose text layer has unmapped glyphs as text
+- **redaction**: strip annotations, forms, outline, links and actions from redacted PDFs
+- **redaction**: shrink a box's label to fit, or leave it off
+
+## v0.235.0 (2026-12-02)
+
+### Feat
+
+- **viewer**: text mode via read_document_text, and image rendering (ADR-043 §5)
+
+### Fix
+
+- **viewer**: read an empty file without a short-read error (round-2 review)
+- **viewer**: decode text as the indexer does; cap the downloaded size; count code points (round-1 review)
+
+## v0.234.0 (2026-12-02)
+
+### BREAKING CHANGE
+
+- preview_changes requires `etag`, and its data_b64 holds only
+the changed pages (mapped by the new `pages` field), not the whole PDF.
+
+### Feat
+
+- **viewer**: preview_changes returns only the changed pages (ADR-043 §5)
+
+### Fix
+
+- **viewer**: drop a preview that returns after another file was opened (round-3 review)
+- **viewer**: destroy a PDF loaded for a version replaced mid-load (round-2 review)
+- **viewer**: free the previous pdf.js document; tolerate draws on a destroyed one (round-1 review)
+
+## v0.233.1 (2026-12-02)
+
+### Fix
+
+- **contract**: pin single-user mode in the /mcp verifier
+
 ## v0.233.0 (2026-12-01)
 
 ### BREAKING CHANGE

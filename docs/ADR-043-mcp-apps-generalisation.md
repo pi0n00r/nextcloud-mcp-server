@@ -26,7 +26,7 @@ extension (apps spec 2026-01-26) via the python-sdk's `mcp.server.apps.Apps`:
 |---|---|---|
 | View | `ui://nextcloud-mcp/document-viewer.html` (`apps/document_viewer/view.html`) | ~1,000 lines of HTML/JS, pdf.js and its wasm inlined at serve time (~2 MB) |
 | Launch tool | `open_document` (model-visible) | Returns the page of chunk geometry holding the focus (by `chunk_index` or offsets), staged changes, etag |
-| App tools | `read_document_bytes`, `read_document_chunks`, `detect_personal_data`, `preview_changes`, `apply_changes` (`visibility=["app"]`) | Called only by the view, through the host |
+| App tools | `read_document_bytes`, `read_document_text`, `read_document_chunks`, `detect_personal_data`, `preview_changes`, `apply_changes` (`visibility=["app"]`) | Called only by the view, through the host |
 | Scopes metadata | `_meta["nextcloud-mcp/scopes"]` on each tool and the view | Lets a host proxy mint a per-call token |
 | Registration | `_app_extensions()` in `app.py` | When the semantic extra is installed; without vector sync it renders without passages |
 
@@ -289,6 +289,12 @@ server promises to keep. The server side of that promise is `effect` (§2).
   is a **breaking change** to `read_document_bytes` and `preview_changes`. It
   lands with a `BREAKING CHANGE:` commit footer, and its PR names the release
   that carries it ("paged in 0.x.0").
+
+  *Status (Deck #1771):* `read_document_bytes` has been paged since 0.233.0.
+  `preview_changes` now takes the etag and returns a PDF of only the changed
+  pages, plus `pages`, the original page numbers in order. The view keeps the
+  original it already read and swaps in just those pages. CHANGELOG.md's
+  BREAKING CHANGE entry names the release.
 - **Pages are etag-guarded.** Each paged read takes the etag that the launch
   tool returned. If the file changed between pages, the server returns the same
   conflict error as `apply_changes` with a stale etag.
@@ -307,6 +313,19 @@ server promises to keep. The server side of that promise is `effect` (§2).
   byte reads. Plain text and markdown come first; CSV tables and other formats
   follow as separate work. Images render from the paged byte reads as a blob
   URL, so the view stays self-contained.
+
+  *Status (Deck #1773):*
+  - `open_document` returns `mode`, which tells the view how to show the
+    file: `pdf`, `image`, `text`, or null for no preview.
+  - `read_document_text(file_id, offset, window, etag)` pages a text file by
+    code point, as the index's chunk offsets count, and returns the same
+    conflict result on a stale etag. "Text" is the allow-list that
+    `nc_webdav_edit_file` uses; an SVG counts as an image.
+  - `read_document_bytes` also serves images, with their own MIME type.
+  - In text mode the view marks the focused passage by its offsets. Redact
+    controls are hidden for every file that is not a PDF.
+  - CSV tables remain follow-up work. Each text page currently downloads the
+    whole file, capped at 25 MB, to slice it by character.
 - **Passage lists are paged.** `open_document` returns the first page of
   indexed passages with a cursor, instead of a fixed cap (today
   `MAX_CHUNKS = 1000`, which silently loses later passages). The first page
@@ -394,6 +413,16 @@ vendored assets. Whether to adopt the ext-apps SDK's `App` class (which needs a
 bundling step) is decided then, by comparing it against the hand-rolled bridge
 on the second view.
 
+*Decision (Deck #1777): keep the hand-rolled bridge, now shared.*
+- `apps/_shared/bridge.js` holds the JSON-RPC requests, `callTool`, the
+  `ui/initialize` handshake, and the dispatch of host notifications. Each
+  view references it as `<script src="../_shared/bridge.js">`, and
+  `apps.inline_shared` inlines it when the view is served. The tag still loads
+  the file when a view is opened on its own from the source tree.
+- The record viewer, the second view, needed about 60 lines from it. The SDK's
+  `App` class would add a bundling step to both views and change none of what
+  they do, so it is not adopted. Revisit if a view needs SDK-only behaviour.
+
 ### 9. Contract and end-to-end tests
 
 Three boundaries, each with the right tool.
@@ -463,6 +492,30 @@ Provider states: "file N is an indexed PDF", "file N changed since etag E".
    would need a custom state-change endpoint, because pact-python's built-in
    handler discards the state handler's return value.
 
+*Status (Deck #1769):*
+
+- **Provider pacticipant.** Astrolabe publishes this contract against
+  `nextcloud-mcp-server-mcp`, separate from the `/api/v1` pact's
+  `nextcloud-mcp-server`.
+- **Where it is verified.** `tests/contract/test_mcp_jsonrpc_provider_verification.py`
+  verifies it against an in-process server. That server is the real
+  `NextcloudMCPServer` with the real app extensions, served stateless with
+  JSON responses.
+  - It is built directly, not through `get_app()`, because `get_app()` needs a
+    deployment's environment.
+  - Only the Nextcloud client and the Qdrant index behind the tools are fakes.
+  - No token is needed: the tools fetch their Nextcloud client from the fake.
+- **What the pact covers.** It holds what Astrolabe's PHP actually sends:
+  - `initialize`;
+  - `notifications/initialized`;
+  - `tools/list`;
+  - `tools/call open_document`: focus by offsets, by stale offsets and by
+    index.
+- **What it doesn't cover yet.** `resources/read` and the `apply_changes`
+  conflict are not in it, because Astrolabe's PHP doesn't make those calls:
+  the view makes them through the host, and they belong to the view harness
+  (§9B).
+
 Moving Astrolabe to protocol 2026-07-28 would remove the need for the
 stateless workaround. That protocol drops sessions and the handshake, so every
 request stands alone, and it adds an `Mcp-Method` header to match on.
@@ -518,6 +571,17 @@ Nextcloud (ADR-029, *Upstream Nextcloud apps*).
         generalisation §8 warns about. Until this view exists, Astrolabe keeps
         a minimal fallback for those types, so its chunk viewer can be removed
         for files first.
+        *Status (Deck #1777):* the record viewer ships as
+        `ui://nextcloud-mcp/record-viewer.html` with one read-only tool,
+        `open_record(doc_type, doc_id, chunk_start?, chunk_end?)`, for
+        `note`, `deck_card`, `news_item` and `mail_message`. Calendar events
+        are not indexed, so there is nothing to open. The text is fetched live,
+        rebuilt as the indexer builds it, so chunk offsets point into it.
+        `focus` is null when they no longer fit. One tool serves four apps:
+        it publishes all four read scopes, since a host mints each call's
+        token from the published set and Astrolabe lists no viewer tool that
+        publishes none. It checks only the scope the call's `doc_type` needs
+        (`app_tool(..., any_scope=True)`).
       - SAR case review.
       - Search-results map (PCA coordinates already exist).
       - Deck board.
