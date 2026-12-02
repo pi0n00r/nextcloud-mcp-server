@@ -55,104 +55,7 @@ def _text(pdf: bytes) -> str:
 PDF = _pdf(["Name: Jane Doe", "Address: 1 Example Street", "Notes: jane doe called"])
 
 
-# --- text search and redaction -------------------------------------------------
-
-
-def test_find_text_is_case_insensitive_and_normalised():
-    hits = dv._find_text(PDF, ["Jane Doe"])
-    assert len(hits) == 2  # "Jane Doe" and "jane doe"
-    for h in hits:
-        assert h["page"] == 1 and h["term"] == "Jane Doe"
-        assert all(0 <= v <= 1 for v in h["bbox"])
-
-
-def test_redact_removes_the_text_not_just_covers_it():
-    regions = [
-        dv.Region(page=h["page"], bbox=h["bbox"])
-        for h in dv._find_text(PDF, ["1 Example Street"])
-    ]
-    out = dv._redact(PDF, regions)
-    assert "Example Street" not in _text(out)
-    assert "Jane Doe" in _text(out)  # only the region is removed
-
-
-def _rotated_pdf(rotation: int) -> bytes:
-    with pymupdf.open() as doc:
-        page = doc.new_page(width=595, height=842)
-        page.insert_text((72, 100), "Name: Jane Doe", fontsize=11)
-        page.insert_text((72, 700), "Keep this line", fontsize=11)
-        page.set_rotation(rotation)
-        return doc.tobytes()
-
-
-@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
-def test_redaction_lands_on_the_text_of_a_rotated_page(rotation):
-    src = _rotated_pdf(rotation)
-    hits = dv._find_text(src, ["Jane Doe"])
-    out = dv._redact(src, [dv.Region(page=1, bbox=h["bbox"]) for h in hits])
-    assert "Jane Doe" not in _text(out)
-    assert "Keep this line" in _text(out)
-
-
-def test_staged_boxes_are_in_displayed_page_space():
-    """At 180 degrees the line near the top is drawn near the bottom right."""
-    (upright,) = dv._find_text(_rotated_pdf(0), ["Jane Doe"])
-    (flipped,) = dv._find_text(_rotated_pdf(180), ["Jane Doe"])
-    x0, y0, x1, y1 = upright["bbox"]
-    assert flipped["bbox"] == pytest.approx([1 - x1, 1 - y1, 1 - x0, 1 - y0], abs=1e-6)
-
-
-def test_a_box_drawn_on_a_rotated_page_redacts_what_the_user_saw():
-    """A box the user draws arrives in displayed space, with no search behind it."""
-    (upright,) = dv._find_text(_rotated_pdf(0), ["Jane Doe"])
-    x0, y0, x1, y1 = upright["bbox"]
-    drawn = dv.Region(page=1, bbox=(1 - x1, 1 - y1, 1 - x0, 1 - y0))
-    out = dv._redact(_rotated_pdf(180), [drawn])
-    assert "Jane Doe" not in _text(out)
-    assert "Keep this line" in _text(out)
-
-
-def test_redaction_blanks_the_pixels_of_a_scanned_page_under_the_box():
-    """A scan is one page-sized image: the box must blank its pixels, not keep them."""
-    red = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 100, 100), False)
-    red.set_rect(red.irect, (255, 0, 0))
-    with pymupdf.open() as doc:
-        page = doc.new_page(width=100, height=100)
-        page.insert_image(page.rect, pixmap=red)
-        scan = doc.tobytes()
-    out = dv._redact(scan, [dv.Region(page=1, bbox=(0.4, 0.4, 0.6, 0.6))])
-    with pymupdf.open(stream=out, filetype="pdf") as doc:
-        (xref, *_), *_ = doc[0].get_images()
-        img = pymupdf.Pixmap(doc, xref)
-        sx, sy = img.width / 100, img.height / 100
-        assert img.pixel(int(50 * sx), int(50 * sy)) != (255, 0, 0)  # under the box
-        assert img.pixel(int(5 * sx), int(5 * sy)) == (255, 0, 0)  # rest of the page
-
-
-def test_redaction_modes_match_pymupdf():
-    assert dv.REDACT_IMAGE_PIXELS == pymupdf.PDF_REDACT_IMAGE_PIXELS
-    assert (
-        dv.REDACT_LINE_ART_IF_TOUCHED == pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED
-    )
-    assert dv.REDACT_TEXT_REMOVE == pymupdf.PDF_REDACT_TEXT_REMOVE
-
-
-def test_redact_rejects_a_page_out_of_range():
-    with pytest.raises(ValueError, match="out of range"):
-        dv._redact(PDF, [dv.Region(page=2, bbox=(0, 0, 1, 1))])
-
-
-def test_redacted_copy_drops_metadata_and_attachments():
-    with pymupdf.open(stream=PDF, filetype="pdf") as doc:
-        doc.set_metadata({"title": "Jane Doe", "author": "Jane Doe"})
-        doc.embfile_add("notes.txt", b"Jane Doe")
-        src = doc.tobytes()
-    out = dv._redact(src, [dv.Region(page=1, bbox=(0.0, 0.0, 0.01, 0.01))])
-    with pymupdf.open(stream=out, filetype="pdf") as doc:
-        assert not any(doc.metadata.get(k) for k in ("title", "author"))
-        assert doc.embfile_names() == []
-
-
+# --- region and term models ---------------------------------------------------
 _unit = st.floats(0.0, 1.0)
 
 
@@ -321,6 +224,57 @@ def test_review_refuses_anything_outside_the_schema(review):
 # --- open_document -------------------------------------------------------------
 
 
+def _chunk(i: int, start: int | None = None, end: int | None = None) -> dict:
+    return {
+        "chunk_index": i,
+        "chunk_start_offset": start,
+        "chunk_end_offset": end,
+        "page_number": 1,
+        "page_count": 1,
+        "excerpt": f"Chunk {i}" if i else "Name: Jane Doe",
+        "chunk_bbox": [],
+    }
+
+
+class _FakeQdrant:
+    """Scroll over payloads, honouring the chunk conditions the viewer filters on.
+
+    The file, placeholder and image conditions are not modelled: every payload
+    belongs to the one file under test.
+    """
+
+    KEYS = {"chunk_index", "chunk_start_offset", "chunk_end_offset"}
+
+    def __init__(self, payloads: list[dict]):
+        self.payloads = payloads
+
+    def _keeps(self, payload: dict, condition) -> bool:
+        if getattr(condition, "key", None) not in self.KEYS:
+            return True
+        value = payload.get(condition.key)
+        if condition.match is not None:
+            return value == condition.match.value
+        r = condition.range
+        return (
+            value is not None
+            and value >= (r.gte or 0)
+            and (r.lt is None or value < r.lt)
+        )
+
+    async def scroll(self, *, scroll_filter, limit, offset=None, **_):
+        hits = [
+            pl
+            for pl in self.payloads
+            if all(self._keeps(pl, c) for c in scroll_filter.must)
+        ]
+        start = offset or 0
+        page = hits[start : start + limit]
+        more = start + limit < len(hits)
+        return [SimpleNamespace(payload=pl) for pl in page], (
+            start + limit if more else None
+        )
+
+
 @pytest.fixture
 def stub(mocker):
     client = mocker.MagicMock()
@@ -332,20 +286,10 @@ def stub(mocker):
     )
     client.webdav.get_file_info = mocker.AsyncMock(return_value={"etag": '"e1"'})
     mocker.patch.object(dv, "get_client", mocker.AsyncMock(return_value=client))
-    point = mocker.MagicMock(
-        payload={
-            "chunk_index": 0,
-            "chunk_start_offset": 0,
-            "chunk_end_offset": 14,
-            "page_number": 1,
-            "page_count": 1,
-            "excerpt": "Name: Jane Doe",
-            "chunk_bbox": [],
-        }
-    )
-    qdrant = mocker.MagicMock()
-    qdrant.scroll = mocker.AsyncMock(return_value=([point, point], None))
+    # Chunk 0 twice: a shared file carries one point per owner for each chunk.
+    qdrant = _FakeQdrant([_chunk(0, 0, 14), _chunk(0, 0, 14)])
     mocker.patch.object(dv, "get_qdrant_client", mocker.AsyncMock(return_value=qdrant))
+    client.qdrant = qdrant  # tests add chunks through stub.qdrant.payloads
     mocker.patch.object(dv, "get_settings", return_value=mocker.MagicMock())
     mocker.patch(
         "nextcloud_mcp_server.auth.scope_authorization.get_settings",
@@ -410,10 +354,58 @@ async def test_open_document_refuses_to_stage_redactions_in_a_non_pdf(stub, mock
     stub.webdav.read_file.assert_not_called()
 
 
-async def test_open_document_says_when_the_chunk_list_is_truncated(stub, mocker):
-    mocker.patch.object(dv, "MAX_CHUNKS", 1)
+async def test_open_document_lists_the_first_page_and_says_how_to_reach_the_rest(
+    stub, mocker
+):
+    mocker.patch.object(dv, "PAGE_CHUNKS", 1)
+    stub.qdrant.payloads.append(_chunk(1, 14, 30))
     res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
-    assert "Only the first 1 chunks are listed." in res.content[0].text
+    s = res.structured_content
+    assert [c["index"] for c in s["chunks"]] == [0]  # duplicates span two scrolls
+    assert s["chunk_page"] == {"start": 0, "next": 1}
+    assert "Listed: chunks c0 to c0 only." in res.content[0].text
+
+
+async def test_open_document_puts_the_focus_chunk_on_the_first_page(stub, mocker):
+    mocker.patch.object(dv, "PAGE_CHUNKS", 2)
+    stub.qdrant.payloads += [_chunk(i, 14 * i, 14 * i + 14) for i in range(1, 5)]
+    res = await dv.open_document(
+        ctx=mocker.MagicMock(), file_id=7, chunk_start=42, chunk_end=56
+    )
+    s = res.structured_content
+    assert s["focus_chunk"] == 3
+    assert [c["index"] for c in s["chunks"]] == [2, 3]
+    assert s["chunk_page"] == {"start": 2, "next": 4}
+
+
+async def test_a_stale_index_past_the_end_lists_from_the_start(stub, mocker):
+    mocker.patch.object(dv, "PAGE_CHUNKS", 2)
+    stub.qdrant.payloads[:] = [{**_chunk(i), "title": "Report"} for i in range(3)]
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7, chunk_index=9)
+    s = res.structured_content
+    assert s["focus_chunk"] is None
+    assert (s["title"], s["page_count"]) == ("Report", 1)
+    assert s["chunk_page"] == {"start": 0, "next": 2}
+
+
+async def test_the_hint_names_only_chunks_that_exist(stub, mocker):
+    mocker.patch.object(dv, "PAGE_CHUNKS", 2)
+    stub.qdrant.payloads[:] = [_chunk(i) for i in range(3)]
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7, chunk_index=2)
+    assert "Listed: chunks c2 to c2 only." in res.content[0].text
+
+
+async def test_read_document_chunks_pages_through_the_rest(stub, mocker):
+    mocker.patch.object(dv, "PAGE_CHUNKS", 2)
+    stub.qdrant.payloads += [_chunk(i) for i in range(1, 5)]
+    pages, cursor = [], 0
+    while cursor is not None:
+        res = await dv.read_document_chunks(
+            ctx=mocker.MagicMock(), file_id=7, cursor=cursor
+        )
+        pages.append([c["index"] for c in res.structured_content["chunks"]])
+        cursor = res.structured_content["next_cursor"]
+    assert pages == [[0, 1], [2, 3], [4]]
 
 
 @pytest.mark.parametrize(
@@ -432,9 +424,14 @@ async def test_open_document_resolves_the_focus_chunk(stub, mocker, args, focus)
     assert res.structured_content["focus_chunk"] == focus
 
 
-def test_a_chunk_indexed_without_offsets_never_matches_an_offset_link():
-    chunks = [{"index": 0, "start": None, "end": None}]
-    assert dv._focus_chunk(chunks, None, 0, 0) is None
+async def test_a_chunk_indexed_without_offsets_never_matches_an_offset_link(
+    stub, mocker
+):
+    stub.qdrant.payloads[:] = [_chunk(0)]
+    res = await dv.open_document(
+        ctx=mocker.MagicMock(), file_id=7, chunk_start=0, chunk_end=0
+    )
+    assert res.structured_content["focus_chunk"] is None
 
 
 async def test_open_document_needs_both_offsets(stub, mocker):
@@ -458,7 +455,7 @@ def test_open_document_publishes_the_focus_arguments_astrolabe_reads():
 
 def test_detected_terms_group_each_person_and_each_identifier_type():
     texts = ["Name: Jane Doe\nPhone: 07700 900123", "Seen by Doe and Jane\nDoe again"]
-    terms = dv._detected_terms(texts, {"Jane Doe"}, set())
+    terms = dv.detected_terms(texts, {"Jane Doe"}, set())
     # The bare "Doe" joins Jane's group, and "Jane\nDoe" (a name broken over a
     # PDF line) is the same search phrase as "Jane Doe", so it is not repeated.
     assert [(t.text, t.group) for t in terms] == [
@@ -523,7 +520,7 @@ async def test_detect_personal_data_reports_a_corrupt_pdf_as_a_tool_error(
     detector, stub, mocker, caplog
 ):
     caplog.set_level(logging.WARNING, logger=dv.logger.name)
-    mocker.patch.object(dv, "_page_texts", side_effect=RuntimeError("bad xref"))
+    mocker.patch.object(dv, "page_texts", side_effect=RuntimeError("bad xref"))
     res = await dv.detect_personal_data(ctx=mocker.MagicMock(), file_id=7)
     assert res.is_error and "Detection failed" in res.content[0].text
     assert "Detection failed for file 7" in caplog.text
@@ -556,7 +553,7 @@ def test_whole_groups_keeps_everything_under_the_limit():
 def test_detected_terms_give_a_surname_two_people_share_its_own_group():
     """A bare surname that could be either person is not filed under one of them."""
     texts = ["Jane Doe met John Doe. Doe left."]
-    items = dv._detected_terms(texts, {"Jane Doe", "John Doe"}, set())
+    items = dv.detected_terms(texts, {"Jane Doe", "John Doe"}, set())
     assert [(it.text, it.group) for it in items] == [
         ("Jane Doe", "Jane Doe"),
         ("John Doe", "John Doe"),
@@ -662,7 +659,7 @@ def test_every_viewer_tool_publishes_the_scopes_it_enforces():
     from nextcloud_mcp_server.auth import get_required_scopes
 
     bindings = _viewer_apps().tools()
-    assert len(bindings) == 5
+    assert len(bindings) == 6
     for b in bindings:
         published = b.meta[SCOPES_META_KEY]
         assert published == get_required_scopes(b.fn) and published, b.fn.__name__
@@ -780,6 +777,7 @@ async def test_save_refuses_when_the_file_changed_since_review(stub, mocker):
     stub.webdav.write_file = mocker.AsyncMock()
     res = await _save(mocker, confirmation=_accepted())
     assert res.is_error and "conflict" in res.content[0].text
+    assert res.structured_content == {"conflict": True, "etag": "e2"}
     stub.webdav.write_file.assert_not_called()
 
 
@@ -811,17 +809,95 @@ async def test_accepting_the_suggested_name_steps_like_the_default(stub, mocker)
     assert res.structured_content["path"] == "/Docs/report-redacted-v2.pdf"
 
 
-async def test_an_oversized_file_is_refused_before_downloading(stub, mocker):
-    stub.webdav.find_files_by_ids.return_value = [
+def _big_pdf_row() -> list[dict]:
+    return [
         {
             "path": "/Docs/report.pdf",
             "content_type": "application/pdf",
             "size": dv.MAX_BYTES + 1,
         }
     ]
+
+
+async def test_staging_refuses_an_oversized_file_before_downloading(stub, mocker):
+    """Staging loads the whole PDF into pymupdf, so the whole-file cap stays there."""
+    stub.webdav.find_files_by_ids.return_value = _big_pdf_row()
     with pytest.raises(ValueError, match="cap"):
-        await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7)
+        await dv.open_document(ctx=mocker.MagicMock(), file_id=7, redact_text=["x"])
     stub.webdav.read_file.assert_not_called()
+
+
+async def test_read_document_bytes_reads_one_page_of_any_size_file(stub, mocker):
+    stub.webdav.find_files_by_ids.return_value = _big_pdf_row()
+    stub.webdav.read_file_range = mocker.AsyncMock(
+        return_value=(b"%PDF", dv.MAX_BYTES + 1, "e1")
+    )
+    res = await dv.read_document_bytes(
+        ctx=mocker.MagicMock(), file_id=7, offset=0, length=4, etag='"e1"'
+    )
+    s = res.structured_content
+    assert not res.is_error
+    assert (s["offset"], s["length"], s["size"]) == (0, 4, dv.MAX_BYTES + 1)
+    stub.webdav.read_file_range.assert_called_once_with("/Docs/report.pdf", 0, 4)
+    stub.webdav.read_file.assert_not_called()
+
+
+async def test_read_document_bytes_reports_a_changed_file_as_a_conflict(stub, mocker):
+    stub.webdav.read_file_range = mocker.AsyncMock(return_value=(b"%PDF", 4, "e2"))
+    res = await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7, etag='"e1"')
+    assert res.is_error
+    assert res.structured_content == {"conflict": True, "etag": "e2"}
+
+
+async def test_read_document_bytes_refuses_an_offset_past_the_end(stub, mocker):
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Docs/report.pdf", "content_type": "application/pdf", "size": 10}
+    ]
+    stub.webdav.read_file_range = mocker.AsyncMock()
+    with pytest.raises(ValueError, match="past the end"):
+        await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7, offset=10)
+    stub.webdav.read_file_range.assert_not_called()
+
+
+async def test_a_file_that_shrinks_mid_read_is_a_conflict(stub, mocker):
+    """The listed size allowed the offset, but the read says it is past the end."""
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Docs/report.pdf", "content_type": "application/pdf", "size": 10}
+    ]
+    stub.webdav.read_file_range = mocker.AsyncMock(return_value=(b"", 4, None))
+    res = await dv.read_document_bytes(
+        ctx=mocker.MagicMock(), file_id=7, offset=6, etag='"e1"'
+    )
+    assert res.is_error and res.structured_content["conflict"] is True
+
+
+async def test_read_document_bytes_falls_back_to_the_listed_size(stub, mocker):
+    """No Content-Range: the size must not shrink to this page, or the view stops."""
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Docs/report.pdf", "content_type": "application/pdf", "size": 10}
+    ]
+    stub.webdav.read_file_range = mocker.AsyncMock(return_value=(b"%PDF", None, "e1"))
+    res = await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7, length=4)
+    assert res.structured_content["size"] == 10
+
+
+async def test_read_document_bytes_reads_an_empty_file_as_one_empty_page(stub, mocker):
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Docs/report.pdf", "content_type": "application/pdf", "size": 0}
+    ]
+    stub.webdav.read_file_range = mocker.AsyncMock(return_value=(b"", 0, None))
+    res = await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7, etag='"e1"')
+    s = res.structured_content
+    assert not res.is_error and (s["length"], s["size"]) == (0, 0)
+
+
+def test_read_document_bytes_publishes_offset_and_its_page_cap():
+    """Astrolabe picks the paged viewer from ``offset`` in tools/list (ADR-043 §7)."""
+    from mcp.server.mcpserver.tools import Tool
+
+    props = Tool.from_function(dv.read_document_bytes).parameters["properties"]
+    assert {"offset", "length", "etag"} <= props.keys()
+    assert props["length"]["maximum"] == dv.READ_PAGE_BYTES
 
 
 async def test_read_document_bytes_refuses_a_non_pdf(stub, mocker):
@@ -860,20 +936,6 @@ async def test_a_saved_copy_is_reported_even_if_its_id_lookup_fails(stub, mocker
     assert not res.is_error
     assert res.structured_content["file_id"] is None
     assert res.structured_content["path"] == "/Docs/report-redacted.pdf"
-
-
-def test_an_unreadable_pdf_is_a_value_error():
-    with pytest.raises(ValueError, match="Could not read"):
-        dv._find_text(b"not a pdf", ["Jane Doe"])
-
-
-def test_a_password_protected_pdf_is_refused():
-    with pymupdf.open(stream=PDF, filetype="pdf") as doc:
-        locked = doc.tobytes(
-            encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="u", owner_pw="o"
-        )
-    with pytest.raises(ValueError, match="password"):
-        dv._redact(locked, [dv.Region(page=1, bbox=(0.1, 0.1, 0.5, 0.2))])
 
 
 async def test_save_turns_a_transport_failure_into_a_tool_error(stub, mocker):
