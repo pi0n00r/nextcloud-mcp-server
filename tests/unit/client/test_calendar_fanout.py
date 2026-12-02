@@ -13,6 +13,7 @@ calendar order rather than whichever REPORT happened to finish first.
 
 import anyio
 import pytest
+from caldav.lib import error as caldav_error
 from nextcloud_client.calendar import CALENDAR_FANOUT, CalendarClient
 
 pytestmark = pytest.mark.unit
@@ -101,6 +102,26 @@ async def test_strict_refuses_a_partial_listing(client, mocker):
 
     with pytest.raises(ValueError, match="cal2"):
         await client.search_events_across_calendars(strict=True)
+
+
+async def test_strict_ignores_a_calendar_proven_to_have_disappeared(client, mocker):
+    """A list-to-REPORT race must not turn a deleted Deck board into failure."""
+
+    remaining = [calendar for calendar in CALENDARS if calendar["name"] != "cal2"]
+    client.list_calendars.side_effect = [list(CALENDARS), remaining]
+
+    async def events_for(name, *args, **kwargs):
+        if name == "cal2":
+            raise caldav_error.NotFoundError("gone")
+        return [{"uid": f"{name}-1"}]
+
+    mocker.patch.object(client, "get_calendar_events", side_effect=events_for)
+
+    events = await client.search_events_across_calendars(strict=True)
+
+    assert [event["calendar_name"] for event in events] == [
+        calendar["name"] for calendar in remaining
+    ]
 
 
 async def test_strict_returns_normally_when_every_calendar_answers(client, mocker):
