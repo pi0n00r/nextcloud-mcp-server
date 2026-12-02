@@ -1771,6 +1771,19 @@ class CalendarClient:
                     filters=filters,
                 )
             except Exception as e:
+                if isinstance(e, caldav_error.NotFoundError):
+                    try:
+                        current = await self.list_calendars()
+                    except Exception:
+                        current = None
+                    if current is not None and not any(
+                        item["name"] == calendar["name"] for item in current
+                    ):
+                        logger.info(
+                            "Calendar %s disappeared while events were being read",
+                            calendar["name"],
+                        )
+                        return
                 logger.warning(
                     "Error getting events from calendar %s: %s", calendar["name"], e
                 )

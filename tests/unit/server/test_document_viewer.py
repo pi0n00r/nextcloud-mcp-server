@@ -15,6 +15,7 @@ import logging
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pymupdf
 import pytest
@@ -23,6 +24,7 @@ from hypothesis import strategies as st
 from mcp.server.elicitation import AcceptedElicitation, DeclinedElicitation
 from pydantic import ValidationError
 
+from nextcloud_mcp_server import apps as apps_registry
 from nextcloud_mcp_server.apps import (
     EFFECT_META_KEY,
     SCOPES_META_KEY,
@@ -30,13 +32,18 @@ from nextcloud_mcp_server.apps import (
     build_apps,
 )
 from nextcloud_mcp_server.apps.document_viewer import tools as dv
+from tests.support.fake_qdrant import FakeQdrant
 
 pytestmark = pytest.mark.unit
 
 
 def _viewer_apps():
-    """The extension as a vector-sync deployment builds it."""
-    return build_apps(SimpleNamespace(vector_sync_enabled=True))  # ty: ignore[invalid-argument-type]
+    """The document viewer's part of the extension, as a vector-sync deployment
+    builds it. Other views (the record viewer) are left out, whatever this test
+    process happened to import."""
+    only = {dv.VIEWER_URI: apps_registry._VIEWS[dv.VIEWER_URI]}
+    with patch.dict(apps_registry._VIEWS, only, clear=True):
+        return build_apps(SimpleNamespace(vector_sync_enabled=True))  # ty: ignore[invalid-argument-type]
 
 
 def _pdf(lines: list[str]) -> bytes:
@@ -236,45 +243,6 @@ def _chunk(i: int, start: int | None = None, end: int | None = None) -> dict:
     }
 
 
-class _FakeQdrant:
-    """Scroll over payloads, honouring the chunk conditions the viewer filters on.
-
-    The file, placeholder and image conditions are not modelled: every payload
-    belongs to the one file under test.
-    """
-
-    KEYS = {"chunk_index", "chunk_start_offset", "chunk_end_offset"}
-
-    def __init__(self, payloads: list[dict]):
-        self.payloads = payloads
-
-    def _keeps(self, payload: dict, condition) -> bool:
-        if getattr(condition, "key", None) not in self.KEYS:
-            return True
-        value = payload.get(condition.key)
-        if condition.match is not None:
-            return value == condition.match.value
-        r = condition.range
-        return (
-            value is not None
-            and value >= (r.gte or 0)
-            and (r.lt is None or value < r.lt)
-        )
-
-    async def scroll(self, *, scroll_filter, limit, offset=None, **_):
-        hits = [
-            pl
-            for pl in self.payloads
-            if all(self._keeps(pl, c) for c in scroll_filter.must)
-        ]
-        start = offset or 0
-        page = hits[start : start + limit]
-        more = start + limit < len(hits)
-        return [SimpleNamespace(payload=pl) for pl in page], (
-            start + limit if more else None
-        )
-
-
 @pytest.fixture
 def stub(mocker):
     client = mocker.MagicMock()
@@ -287,7 +255,7 @@ def stub(mocker):
     client.webdav.get_file_info = mocker.AsyncMock(return_value={"etag": '"e1"'})
     mocker.patch.object(dv, "get_client", mocker.AsyncMock(return_value=client))
     # Chunk 0 twice: a shared file carries one point per owner for each chunk.
-    qdrant = _FakeQdrant([_chunk(0, 0, 14), _chunk(0, 0, 14)])
+    qdrant = FakeQdrant([_chunk(0, 0, 14), _chunk(0, 0, 14)])
     mocker.patch.object(dv, "get_qdrant_client", mocker.AsyncMock(return_value=qdrant))
     client.qdrant = qdrant  # tests add chunks through stub.qdrant.payloads
     mocker.patch.object(dv, "get_settings", return_value=mocker.MagicMock())
@@ -659,7 +627,7 @@ def test_every_viewer_tool_publishes_the_scopes_it_enforces():
     from nextcloud_mcp_server.auth import get_required_scopes
 
     bindings = _viewer_apps().tools()
-    assert len(bindings) == 6
+    assert len(bindings) == 7
     for b in bindings:
         published = b.meta[SCOPES_META_KEY]
         assert published == get_required_scopes(b.fn) and published, b.fn.__name__
@@ -735,6 +703,7 @@ async def test_open_document_says_an_unindexed_file_is_not_indexed_yet(stub, moc
 def test_the_viewer_tools_are_app_only():
     tools = {b.fn.__name__: b for b in _viewer_apps().tools()}
     for name in (
+        "read_document_text",
         "detect_personal_data",
         "preview_changes",
         "apply_changes",
@@ -742,13 +711,37 @@ def test_the_viewer_tools_are_app_only():
         assert tools[name].meta["ui"]["visibility"] == ["app"], name
 
 
-async def test_preview_changes_returns_the_changed_pdf_and_counts_by_kind(stub, mocker):
+def _pages_pdf(n: int) -> bytes:
+    with pymupdf.open() as doc:
+        for i in range(1, n + 1):
+            doc.new_page().insert_text((72, 72), f"Secret on page {i}", fontsize=11)
+        return doc.tobytes()
+
+
+async def test_preview_changes_returns_only_the_changed_pages(stub, mocker):
+    stub.webdav.read_file.return_value = (_pages_pdf(3), "application/pdf", "e1")
+    whole = (0, 0, 1, 1)
     res = await dv.preview_changes(
-        ctx=mocker.MagicMock(), file_id=7, changes=[_redact(bbox=(0, 0, 1, 1))]
+        ctx=mocker.MagicMock(),
+        file_id=7,
+        changes=[_redact(page=3, bbox=whole), _redact(page=1, bbox=whole)],
+        etag='"e1"',
     )
     s = res.structured_content
-    assert s["changes"] == {"redact": 1} and s["etag"] == "e1"
-    assert "Jane Doe" not in _text(base64.b64decode(s["data_b64"]))
+    assert s["changes"] == {"redact": 2} and s["etag"] == "e1"
+    assert s["pages"] == [1, 3]
+    out = base64.b64decode(s["data_b64"])
+    with pymupdf.open(stream=out, filetype="pdf") as doc:
+        assert doc.page_count == 2
+    assert "Secret" not in _text(out)  # pages 1 and 3 redacted, page 2 left out
+
+
+async def test_preview_changes_refuses_a_stale_etag(stub, mocker):
+    res = await dv.preview_changes(
+        ctx=mocker.MagicMock(), file_id=7, changes=[_redact()], etag='"old"'
+    )
+    assert res.is_error
+    assert res.structured_content == {"conflict": True, "etag": "e1"}
 
 
 async def test_save_steps_past_existing_copies_and_never_overwrites(stub, mocker):
@@ -900,12 +893,133 @@ def test_read_document_bytes_publishes_offset_and_its_page_cap():
     assert props["length"]["maximum"] == dv.READ_PAGE_BYTES
 
 
-async def test_read_document_bytes_refuses_a_non_pdf(stub, mocker):
+async def test_read_document_bytes_refuses_a_text_file(stub, mocker):
     stub.webdav.find_files_by_ids.return_value = [
         {"path": "/Docs/notes.txt", "content_type": "text/plain"}
     ]
-    with pytest.raises(ValueError, match="not a PDF"):
+    with pytest.raises(ValueError, match="not a PDF or an image"):
         await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7)
+
+
+async def test_read_document_bytes_serves_an_image_with_its_type(stub, mocker):
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Photos/a.png", "content_type": "image/png; charset=binary"}
+    ]
+    stub.webdav.read_file_range = mocker.AsyncMock(return_value=(b"\x89PNG", 4, "e1"))
+    res = await dv.read_document_bytes(ctx=mocker.MagicMock(), file_id=7, etag='"e1"')
+    assert res.structured_content["mime_type"] == "image/png"
+
+
+@pytest.mark.parametrize(
+    ("content_type", "path", "mode"),
+    [
+        ("application/pdf", "/a.pdf", "pdf"),
+        ("image/svg+xml", "/a.svg", "image"),  # shown as an image, not as XML text
+        ("text/markdown", "/Readme.md", "text"),
+        ("application/zip", "/a.zip", None),
+    ],
+)
+async def test_open_document_reports_how_the_view_shows_the_file(
+    stub, mocker, content_type, path, mode
+):
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": path, "content_type": content_type}
+    ]
+    res = await dv.open_document(ctx=mocker.MagicMock(), file_id=7)
+    assert res.structured_content["mode"] == mode
+
+
+def _text_file(stub, text: str, etag: str = "e1") -> None:
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/Docs/notes.md", "content_type": "text/markdown", "size": 100}
+    ]
+    stub.webdav.read_file.return_value = (text.encode(), "text/markdown", etag)
+
+
+async def test_read_document_text_pages_by_code_point(stub, mocker):
+    """Offsets count code points, like the index's chunk offsets, not bytes."""
+    _text_file(stub, "a\N{GRINNING FACE}bc")
+    pages, offset, size = [], 0, 1
+    while offset < size:
+        s = (
+            await dv.read_document_text(
+                ctx=mocker.MagicMock(), file_id=7, offset=offset, window=2, etag='"e1"'
+            )
+        ).structured_content
+        pages.append(s["text"])
+        offset, size = offset + s["length"], s["size"]
+    assert pages == ["a\N{GRINNING FACE}", "bc"]
+    assert s["mime_type"] == "text/markdown"
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [
+        ("\ufeffHello".encode(), "Hello"),  # a UTF-8 BOM is not text: offset 0 is "H"
+        ("caf\u00e9".encode("cp1252"), "caf\u00e9"),  # not UTF-8: read as cp1252
+    ],
+)
+async def test_read_document_text_decodes_as_the_indexer_does(stub, mocker, raw, text):
+    """Chunk offsets count into the indexer's decode, so the viewer must match it."""
+    _text_file(stub, "")
+    stub.webdav.read_file.return_value = (raw, "text/plain", "e1")
+    res = await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7)
+    assert res.structured_content["text"] == text
+
+
+async def test_read_document_text_caps_the_downloaded_size(stub, mocker):
+    """The listed size can be missing; the download itself is checked too."""
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/a.txt", "content_type": "text/plain"}
+    ]
+    stub.webdav.read_file.return_value = (b"x" * (dv.MAX_BYTES + 1), "text/plain", "e1")
+    with pytest.raises(ValueError, match="cap"):
+        await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7)
+
+
+async def test_read_document_text_reads_an_empty_file_as_one_empty_page(stub, mocker):
+    _text_file(stub, "")
+    s = (
+        await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7, etag='"e1"')
+    ).structured_content
+    assert (s["length"], s["size"], s["text"]) == (0, 0, "")
+
+
+async def test_read_document_text_reports_a_changed_file_as_a_conflict(stub, mocker):
+    _text_file(stub, "hello", etag="e2")
+    res = await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7, etag='"e1"')
+    assert res.is_error
+    assert res.structured_content == {"conflict": True, "etag": "e2"}
+
+
+async def test_read_document_text_refuses_an_offset_past_the_end(stub, mocker):
+    _text_file(stub, "hello")
+    with pytest.raises(ValueError, match="past the end"):
+        await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7, offset=5)
+
+
+async def test_read_document_text_refuses_a_pdf(stub, mocker):
+    with pytest.raises(ValueError, match="not a text file"):
+        await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7)
+    stub.webdav.read_file.assert_not_called()
+
+
+async def test_read_document_text_refuses_a_file_over_the_cap(stub, mocker):
+    stub.webdav.find_files_by_ids.return_value = [
+        {"path": "/a.txt", "content_type": "text/plain", "size": dv.MAX_BYTES + 1}
+    ]
+    with pytest.raises(ValueError, match="cap"):
+        await dv.read_document_text(ctx=mocker.MagicMock(), file_id=7)
+    stub.webdav.read_file.assert_not_called()
+
+
+def test_read_document_text_publishes_offset_window_and_etag():
+    """Astrolabe probes these names (agreed on Deck #1771); renaming one is breaking."""
+    from mcp.server.mcpserver.tools import Tool
+
+    props = Tool.from_function(dv.read_document_text).parameters["properties"]
+    assert {"offset", "window", "etag"} <= props.keys()
+    assert props["window"]["maximum"] == dv.READ_TEXT_CHARS
 
 
 async def test_save_reports_a_region_off_the_document_as_an_error(stub, mocker):
@@ -959,6 +1073,8 @@ def test_every_external_script_is_pinned_with_sri():
     tags = re.findall(
         r"<script\b[^>]*(?<![\w-])src=[^>]*>", dv._VIEWER_FILE.read_text()
     )
+    # The shared bridge is ours and inlined at serve time, not an external pin.
+    tags = [t for t in tags if 'src="../_shared/' not in t]
     assert len(tags) == 2
     for tag in tags:
         assert 'src="https://cdnjs.cloudflare.com/' in tag

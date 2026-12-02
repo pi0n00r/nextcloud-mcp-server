@@ -78,10 +78,25 @@ test('an unindexed PDF renders pages without passages', async ({ mcp, inspector 
   }
 });
 
-test('a non-PDF file shows the no-page-preview state', async ({ mcp, inspector }) => {
+// ADR-043 §5: text files get a text mode, read in pages by read_document_text.
+test('a text file renders as text, with no redact controls', async ({ mcp, inspector }) => {
   const id = await fileId(mcp, TEXT);
+  const open = await mcp.callTool('open_document', { file_id: id });
+  const sc = open.structuredContent as { mode: string; etag: string };
+  expect(sc.mode).toBe('text');
+  type Page = { offset: number; length: number; size: number; text: string };
+  const first = (await mcp.callTool('read_document_text', { file_id: id, offset: 0, window: 10, etag: sc.etag }))
+    .structuredContent as Page;
+  expect(first.length).toBe(10);
+  const rest = (await mcp.callTool('read_document_text', { file_id: id, offset: 10, etag: sc.etag }))
+    .structuredContent as Page;
+  expect(first.length + rest.length).toBe(first.size);
+  const stale = await mcp.callTool('read_document_text', { file_id: id, etag: '"stale-etag"' });
+  expect(stale.structuredContent).toEqual({ conflict: true, etag: sc.etag });
+
   const app = (await inspector.renderTool('open_document', { file_id: id })).app();
-  await expect(app.getByText(/no page preview/i)).toBeVisible({ timeout: 30_000 });
+  await expect(app.locator('pre.text')).toHaveText(first.text + rest.text, { timeout: 30_000 });
+  await expect(app.locator('#tools [data-tool="redact"]')).toBeHidden();
 });
 
 // ADR-043 §3, §6: the launch result says what the user may do and links to the
@@ -97,10 +112,28 @@ test('the launch result carries can.save and a deep link the view offers', async
   await expect(app.locator('#openLink')).toBeVisible({ timeout: 30_000 });
 });
 
-test('an image shows the no-page-preview state (ADR-043 §5: render images later)', async ({ mcp, inspector }) => {
+// The index's chunk offsets point into the file's text, so the view marks a
+// passage by them: the marked text is the chunk's own text.
+test('text mode marks the focused passage by its offsets', async ({ mcp, inspector }) => {
+  const id = await indexed(mcp, TEXT);
+  const open = await mcp.callTool('open_document', { file_id: id });
+  const chunks = (open.structuredContent as { chunks: { index: number; text: string }[] }).chunks;
+  const target = chunks.at(-1)!;
+  const app = (await inspector.renderTool('open_document', { file_id: id, chunk_index: target.index })).app();
+  const mark = app.locator(`pre.text mark[data-chunk="${target.index}"]`);
+  await expect(mark).toBeAttached({ timeout: 30_000 });
+  const marked = (await mark.textContent()) ?? '';
+  expect(marked.replace(/\s+/g, ' ').trim()).toContain(target.text.replace(/\s+/g, ' ').trim().slice(0, 40));
+});
+
+// ADR-043 §5: images render from the paged byte reads as a blob URL.
+test('an image renders from the paged byte reads', async ({ mcp, inspector }) => {
   const id = await fileId(mcp, IMAGE);
   const app = (await inspector.renderTool('open_document', { file_id: id })).app();
-  await expect(app.getByText(/no page preview/i)).toBeVisible({ timeout: 30_000 });
+  const img = app.locator('img.image');
+  await expect(img).toBeVisible({ timeout: 30_000 });
+  await expect(img).toHaveAttribute('src', /^blob:/);
+  expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 });
 
 test('apply_changes refuses a stale etag', async ({ mcp }) => {
@@ -130,6 +163,36 @@ test('read_document_bytes pages the file and refuses a stale etag', async ({ mcp
   const stale = await mcp.callTool('read_document_bytes', { file_id: id, offset: 0, etag: '"stale-etag"' });
   expect(stale.isError).toBe(true);
   expect(stale.structuredContent).toEqual({ conflict: true, etag: p.etag });
+});
+
+// ADR-043 §5: a preview returns only the pages a change touched, and is
+// etag-guarded like the paged reads.
+const TERM = 'Nextcloud';
+type Staged = { etag: string; staged_regions: { page: number; bbox: number[] }[] };
+test('preview_changes returns only the changed pages and refuses a stale etag', async ({ mcp }) => {
+  const id = await fileId(mcp, PDF);
+  const open = await mcp.callTool('open_document', { file_id: id, redact_text: [TERM] });
+  expect(open.isError).toBeFalsy();
+  const sc = open.structuredContent as Staged;
+  const last = sc.staged_regions.at(-1);
+  expect(last, `"${TERM}" is staged somewhere in the PDF`).toBeDefined();
+  const changes = [{ kind: 'redact', page: last!.page, bbox: last!.bbox }];
+  const r = await mcp.callTool('preview_changes', { file_id: id, changes, etag: sc.etag });
+  expect(r.isError).toBeFalsy();
+  expect((r.structuredContent as { pages: number[] }).pages).toEqual([last!.page]);
+  const stale = await mcp.callTool('preview_changes', { file_id: id, changes, etag: '"stale-etag"' });
+  expect(stale.isError).toBe(true);
+  expect(stale.structuredContent).toEqual({ conflict: true, etag: sc.etag });
+});
+
+test('the view previews staged redactions over the original pages', async ({ mcp, inspector }) => {
+  const id = await fileId(mcp, PDF);
+  const app = (await inspector.renderTool('open_document', { file_id: id, redact_text: [TERM] })).app();
+  await expect(app.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+  const pages = await app.locator('.page').count();
+  await app.locator('#tray').getByRole('button', { name: 'Preview' }).click();
+  await expect(app.locator('#status')).toHaveText('Preview', { timeout: 30_000 });
+  await expect(app.locator('.page')).toHaveCount(pages); // every page is still shown
 });
 
 // ADR-043 §5: the view reads the file in pages, so viewing has no whole-file cap.

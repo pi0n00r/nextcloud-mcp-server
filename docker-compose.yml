@@ -125,7 +125,7 @@ services:
       context: .
       dockerfile: docker/docling/Dockerfile
       args:
-        DOCLING_IMAGE: ghcr.io/docling-project/docling-serve-cpu:v1.40.0@sha256:b41479e52136ae0d0d9aeb1fa68fcb49f022393b3b6472a080c3d7359c7052b6
+        DOCLING_IMAGE: ghcr.io/docling-project/docling-serve-cpu:v1.41.0@sha256:01150ae379e663bfd8667a499d056f0ec6464fc2952c5ca01f7af58216239453
     image: nextcloud-mcp-docling:local
     restart: always
     command: ["docling-serve", "run", "--host", "::"]
