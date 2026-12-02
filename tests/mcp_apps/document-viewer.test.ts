@@ -46,6 +46,20 @@ test('open_document focuses a chunk given by its offsets', async ({ mcp, inspect
   await expect(app.locator(`rect.chunk.focus[data-chunk="${target.index}"]`).first()).toBeAttached({ timeout: 30_000 });
 });
 
+// ADR-043 §5: the passage list is paged. The bundled PDF fits one page, so the
+// page tool must return the same chunks with no next cursor.
+test('read_document_chunks pages the same chunks open_document lists', async ({ mcp }) => {
+  const id = await indexed(mcp, PDF);
+  const open = await mcp.callTool('open_document', { file_id: id });
+  const sc = open.structuredContent as { chunks: { index: number }[]; chunk_page: unknown };
+  expect(sc.chunk_page).toEqual({ start: 0, next: null });
+  const page = await mcp.callTool('read_document_chunks', { file_id: id, cursor: 0 });
+  expect(page.isError).toBeFalsy();
+  const pc = page.structuredContent as { chunks: { index: number }[]; next_cursor: number | null };
+  expect(pc.chunks.map((c) => c.index)).toEqual(sc.chunks.map((c) => c.index));
+  expect(pc.next_cursor).toBeNull();
+});
+
 // ADR-043 §2: indexing is opt-in by tag, so an untagged copy has no chunks.
 // The viewer still renders its pages; it just has no passage UI.
 test('an unindexed PDF renders pages without passages', async ({ mcp, inspector }) => {
@@ -98,14 +112,30 @@ test('apply_changes refuses a stale etag', async ({ mcp }) => {
   });
   expect(r.isError).toBe(true);
   expect(r.content?.[0]?.text ?? '').toMatch(/conflict: file changed/i);
+  expect(r.structuredContent).toMatchObject({ conflict: true });
 });
 
-// Known gap, pinned as today's exact behaviour rather than test.fail, so an
-// unrelated failure can't pass for it. When paged reads land (ADR-043 §5) this
-// breaks: replace it with "a PDF above 25 MB renders pages".
-test('a PDF above 25 MB is refused with the size cap (ADR-043 §5: paged reads)', async ({ mcp, inspector }) => {
+// ADR-043 §5: paged reads are etag-guarded, and a conflict is told apart by
+// structuredContent.conflict so the view can reload instead of failing.
+test('read_document_bytes pages the file and refuses a stale etag', async ({ mcp }) => {
+  const id = await fileId(mcp, PDF);
+  type Page = { offset: number; length: number; size: number; etag: string };
+  const first = await mcp.callTool('read_document_bytes', { file_id: id, offset: 0, length: 1024 });
+  expect(first.isError).toBeFalsy();
+  const p = first.structuredContent as Page;
+  expect(p.length).toBe(1024);
+  expect(p.size).toBeGreaterThan(1024);
+  const last = await mcp.callTool('read_document_bytes', { file_id: id, offset: p.size - 10, etag: p.etag });
+  expect((last.structuredContent as Page).length).toBe(10);
+  const stale = await mcp.callTool('read_document_bytes', { file_id: id, offset: 0, etag: '"stale-etag"' });
+  expect(stale.isError).toBe(true);
+  expect(stale.structuredContent).toEqual({ conflict: true, etag: p.etag });
+});
+
+// ADR-043 §5: the view reads the file in pages, so viewing has no whole-file cap.
+test('a PDF above 25 MB renders pages', async ({ mcp, inspector }) => {
   const id = await fileId(mcp, BIG_PDF);
-  const app = (await inspector.renderTool('open_document', { file_id: id })).app();
-  await expect(app.getByText(/bytes; the cap is \d+/)).toBeVisible({ timeout: 30_000 });
-  await expect(app.locator('canvas')).toHaveCount(0);
+  const result = await inspector.renderTool('open_document', { file_id: id });
+  expect(result).not.toBeError();
+  await expect(result.app().locator('canvas').first()).toBeVisible({ timeout: 120_000 });
 });
