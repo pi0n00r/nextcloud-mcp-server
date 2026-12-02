@@ -5,6 +5,19 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.15 (2026-12-02)
+
+### Fix
+
+- **documents**: classify an unexpectedly terminated PDF parser as
+  `worker_died` instead of reporting every dead worker as an out-of-memory
+  failure
+- **observability**: retain the parser's underlying cause in logs and expose
+  the new reason through parse, escalation, and dead-letter metrics
+
+The application baseline remains `0.212.0`. Parsing retries and escalation are
+unchanged; this release corrects diagnosis and alerting for dead workers.
+
 ## v1.12.14 (2026-11-30)
 
 ### Fix
