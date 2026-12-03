@@ -11,7 +11,6 @@ import logging
 import string
 from datetime import timedelta
 from types import SimpleNamespace
-from urllib.parse import quote, unquote
 
 import pytest
 from hypothesis import event, example, given
