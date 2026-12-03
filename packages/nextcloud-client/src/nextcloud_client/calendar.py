@@ -1824,7 +1824,7 @@ class CalendarClient:
                     filters=filters,
                 )
             except Exception as e:
-                if isinstance(e, caldav_error.NotFoundError):
+                if isinstance(e, (CalendarNotFoundError, caldav_error.NotFoundError)):
                     try:
                         current = await self.list_calendars()
                     except Exception:

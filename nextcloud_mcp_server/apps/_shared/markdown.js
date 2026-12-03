@@ -61,7 +61,11 @@ const mdRender = (() => {
   }
 
   const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
-  const FENCE = /^ {0,3}(```|~~~)/;
+  const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+  const closesFence = (l, opener) => {
+    const m = /^ {0,3}(`+|~+)[ \t]*$/.exec(l);
+    return !!m && m[1][0] === opener[0] && m[1].length >= opener.length;
+  };
   const isRule = (l) => /^(-{3,}|\*{3,}|_{3,})$/.test(l.replace(/[ \t]/g, ""));
   const QUOTE = /^ {0,3}> ?/;
   // Up to 3 digits, so a line opening "2024. We shipped…" stays a paragraph.
@@ -80,7 +84,7 @@ const mdRender = (() => {
       if (!l.trim()) { i++; continue; }
       if ((m = FENCE.exec(l))) {
         const body = [];
-        for (i++; i < ls.length && !ls[i].trimStart().startsWith(m[1]); i++) body.push(ls[i]);
+        for (i++; i < ls.length && !closesFence(ls[i], m[1]); i++) body.push(ls[i]);
         i++;
         const pre = el("pre"); pre.append(text(el("code"), body.join("\n"))); frag.append(pre);
       } else if ((m = HEADING.exec(l))) {
