@@ -160,7 +160,7 @@ def test_webcal_caching_header_enabled_on_client(mocker):
 # --- a UID containing a space must not reach caldav unencoded ---
 
 
-def test_calendar_url_is_encoded_for_a_uid_with_a_space():
+async def test_calendar_url_is_encoded_for_a_uid_with_a_space():
     """``DAVObject.__init__`` rejects any URL containing a space."""
     # Unmocked: the guard under test is caldav's own.
     from nextcloud_client.calendar import CalendarClient
@@ -171,7 +171,7 @@ def test_calendar_url_is_encoded_for_a_uid_with_a_space():
         client._get_calendar_url("personal")
         == "https://cloud.example.org/remote.php/dav/calendars/Ada%20Lovelace/personal/"
     )
-    assert client._get_calendar("personal") is not None
+    assert await client._get_calendar("personal") is not None
 
 
 def test_home_url_is_normalised_before_storage(mocker):
@@ -226,7 +226,7 @@ async def test_event_objects_from_a_report_re_encode_their_href(mocker):
 </d:multistatus>""".encode()
 
     client = CalendarClient("https://cloud.example.org", "Ada Lovelace")
-    calendar = client._get_calendar("personal")
+    calendar = await client._get_calendar("personal")
     mocker.patch.object(
         calendar.client,
         "report",
@@ -267,28 +267,8 @@ def test_a_calendar_name_containing_a_hash_is_not_truncated():
     )
 
 
-#: Calendar names as Nextcloud shows them. A literal ``%`` never occurs in a
-#: calendar URI (see ``_get_calendar_url``), and ``/`` would be a path.
-_calendar_names = st.text(
-    st.characters(codec="utf-8", exclude_characters="%/"), min_size=1, max_size=20
-)
-
-
-@given(_calendar_names)
-@example("personal_shared_by_Ada Lovelace")
-@example("Müller")
-def test_a_percent_encoded_calendar_name_is_not_encoded_twice(decoded):
-    """Names are passed as they appear in hrefs; ``%20`` must not become ``%2520``,
-    which silently REPORTs an empty calendar instead of failing."""
-    from nextcloud_client.calendar import CalendarClient
-
-    client = CalendarClient("https://cloud.example.org", "alice")
-    home = "https://cloud.example.org/remote.php/dav/calendars/alice/"
-
-    url = client._get_calendar_url(decoded)
-    assert client._get_calendar_url(quote(decoded, safe="")) == url
-    assert unquote(url) == f"{home}{decoded}/"
-    assert "%25" not in url
+# The two forms a calendar name arrives in (decoded / href-encoded) are
+# covered in test_calendar_name_resolution.py.
 
 
 async def test_event_objects_from_a_report_keep_a_hash_in_their_href(mocker):
@@ -319,7 +299,7 @@ async def test_event_objects_from_a_report_keep_a_hash_in_their_href(mocker):
 </d:multistatus>""".encode()
 
     client = CalendarClient("https://cloud.example.org", "alice")
-    calendar = client._get_calendar("personal")
+    calendar = await client._get_calendar("personal")
     mocker.patch.object(
         calendar.client,
         "report",

@@ -132,6 +132,21 @@ class CalendarEtagUnavailableError(Exception):
         }
 
 
+class CalendarNotFoundError(LookupError):
+    """A ``calendar_name`` that addresses no existing calendar collection.
+
+    Raised instead of returning an empty listing: a misspelt or wrongly
+    encoded name used to read as a calendar with no events (GH #2023).
+    """
+
+    def __init__(self, calendar_name: str) -> None:
+        self.calendar_name = calendar_name
+        super().__init__(
+            f"Calendar '{calendar_name}' not found. Use nc_calendar_list_calendars "
+            "to see the available calendar names."
+        )
+
+
 def _as_list(value: Any) -> list[Any]:
     """Normalise an iCalendar multi-value property to a list.
 
@@ -759,18 +774,51 @@ class CalendarClient:
                 guest.params["RSVP"] = vText("TRUE")
             component.add("attendee", guest)
 
-    def _get_calendar_url(self, calendar_name: str) -> str:
-        """Get the full URL for a calendar.
+    def _get_calendar_url(self, calendar_uri: str) -> str:
+        """Full, encoded URL of the calendar stored under *calendar_uri*.
 
-        Names arrive decoded or percent-encoded (as they appear in hrefs), so
-        normalise to decoded before encoding once. Nextcloud calendar URIs never
-        contain a literal ``%``, so the ``unquote`` is lossless in practice.
+        *calendar_uri* is the decoded collection name -- the ``name``
+        :meth:`list_calendars` returns -- and is encoded exactly once, so a
+        literal ``%`` becomes ``%25``. No decoding happens here: callers with a
+        user-supplied name go through :meth:`_resolve_calendar_url`. Only
+        :meth:`create_calendar`, which addresses a collection that does not
+        exist yet, calls this directly.
         """
-        return encode_dav_url(f"{self._calendar_home_url}{unquote(calendar_name)}/")
+        return encode_dav_url(f"{self._calendar_home_url}{calendar_uri}/")
 
-    def _get_calendar(self, calendar_name: str) -> AsyncCalendar:
-        """Get an AsyncCalendar object for the given calendar name."""
-        calendar_url = self._get_calendar_url(calendar_name)
+    async def _resolve_calendar_url(self, calendar_name: str) -> str:
+        """Resolve a caller-supplied ``calendar_name`` to an existing calendar's URL.
+
+        The single place calendar names are interpreted. Names arrive in two
+        forms: decoded, as :meth:`list_calendars` hands them out, or
+        percent-encoded, as they appear in a raw href (``Ada%20Lovelace``).
+        Nextcloud calendar URIs *can* contain a literal ``%`` -- calendars
+        imported from Google are stored as e.g. ``My+Cal+%28import%29`` -- so
+        the encoded reading cannot simply be assumed (GH #2023).
+
+        * A name without ``%`` reads the same both ways, so its URL is built
+          directly, with no extra request. A missing collection then surfaces
+          as the server's 404 on the operation itself.
+        * A name with ``%`` is matched against the existing calendars (one
+          PROPFIND), case-sensitively: the literal name first, then the name
+          decoded once. When both exist, the literal match wins.
+
+        Raises:
+            CalendarNotFoundError: The name contains ``%`` and matches no
+                calendar under either reading.
+        """
+        if "%" not in calendar_name:
+            return self._get_calendar_url(calendar_name)
+
+        names = {cal["name"] for cal in await self.list_calendars()}
+        for candidate in (calendar_name, unquote(calendar_name)):
+            if candidate in names:
+                return self._get_calendar_url(candidate)
+        raise CalendarNotFoundError(calendar_name)
+
+    async def _get_calendar(self, calendar_name: str) -> AsyncCalendar:
+        """Get an AsyncCalendar for *calendar_name* (see :meth:`_resolve_calendar_url`)."""
+        calendar_url = await self._resolve_calendar_url(calendar_name)
         return AsyncCalendar(
             client=self._dav_client,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]  # AsyncDAVClient is valid for async mode
             url=calendar_url,
@@ -1176,8 +1224,7 @@ class CalendarClient:
     async def delete_calendar(self, calendar_name: str) -> dict[str, Any]:
         """Delete a calendar."""
         await self._ensure_calendar_home()
-        # Use absolute URL for deletion
-        calendar_url = self._get_calendar_url(calendar_name)
+        calendar_url = await self._resolve_calendar_url(calendar_name)
         await self._dav_client.delete(calendar_url)
 
         logger.debug("Deleted calendar: %s", calendar_name)
@@ -1201,18 +1248,24 @@ class CalendarClient:
         events (GH #1774).
         """
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         if start_datetime or end_datetime:
-            events = await self._search_events_by_date(
-                calendar, start_datetime, end_datetime
-            )
+            try:
+                events = await self._search_events_by_date(
+                    calendar, start_datetime, end_datetime
+                )
+            except caldav_error.NotFoundError as e:
+                raise CalendarNotFoundError(calendar_name) from e
             # Client-side recurrence expansion preserves DTSTART format
             # (floating / TZID / UTC). RFC 4791 <C:expand> would normalize
             # everything to UTC and erase the original timezone context.
             do_expand = bool(start_datetime and end_datetime)
         else:
-            events = await self._search_calendar_objects(calendar, "VEVENT")
+            try:
+                events = await self._search_calendar_objects(calendar, "VEVENT")
+            except caldav_error.NotFoundError as e:
+                raise CalendarNotFoundError(calendar_name) from e
             do_expand = False
 
         result = []
@@ -1398,7 +1451,7 @@ class CalendarClient:
     ) -> dict[str, Any]:
         """Create a new calendar event."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         event_uid = str(uuid.uuid4())
         organizer = (
@@ -1430,7 +1483,7 @@ class CalendarClient:
     ) -> dict[str, Any]:
         """Update an existing calendar event."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         # Find the event by UID using caldav library
         event = await self._async_object_by_uid(
@@ -1512,7 +1565,7 @@ class CalendarClient:
         ``DAVError`` base would have masked exactly those.
         """
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         try:
             obj = await self._async_object_by_uid(calendar, uid, comp_filter)
@@ -1722,7 +1775,7 @@ class CalendarClient:
     ) -> tuple[dict[str, Any], str]:
         """Get detailed information about a specific event."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         event = await self._async_object_by_uid(
             calendar, event_uid, cdav.CompFilter("VEVENT")
@@ -1890,10 +1943,13 @@ class CalendarClient:
     ) -> list[dict[str, Any]]:
         """List todos/tasks, optionally excluding completed VTODOs."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         # Get all todos including completed ones (filtering is done client-side)
-        todos = await self._search_calendar_objects(calendar, "VTODO")
+        try:
+            todos = await self._search_calendar_objects(calendar, "VTODO")
+        except caldav_error.NotFoundError as e:
+            raise CalendarNotFoundError(calendar_name) from e
 
         result = []
         for todo in todos:
@@ -1918,7 +1974,7 @@ class CalendarClient:
     async def get_todo(self, calendar_name: str, todo_uid: str) -> dict[str, Any]:
         """Fetch one VTODO by UID with REPORT-coupled content and exact ETag."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
         todos = await self._search_calendar_objects(calendar, "VTODO")
 
         for todo in todos:
@@ -1952,7 +2008,7 @@ class CalendarClient:
             else str(uuid.uuid4())
         )
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
         ical_content = self._create_ical_todo(todo_data, todo_uid)
 
         if creation_uid is not None:
@@ -1990,7 +2046,7 @@ class CalendarClient:
     ) -> dict[str, Any]:
         """Update an existing todo/task."""
         await self._ensure_calendar_home()
-        calendar = self._get_calendar(calendar_name)
+        calendar = await self._get_calendar(calendar_name)
 
         try:
             # Find the todo by UID
