@@ -5,6 +5,17 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.16 (2026-12-03)
+
+### Fix
+
+- **calendar**: resolve a listed CalDAV calendar whose stored URI contains a
+  literal percent sign instead of decoding its name a second time
+- **calendar**: return a clear not-found error when a named calendar does not
+  exist, while retaining Bridgette's exact-ETag REPORT path
+
+The application baseline remains `0.212.0`.
+
 ## v1.12.15 (2026-12-02)
 
 ### Fix
