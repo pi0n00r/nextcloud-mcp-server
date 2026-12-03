@@ -29,6 +29,15 @@ test('block types', async ({ page }) => {
   );
 });
 
+test('a fence closes only with the same marker and a long enough bare run', async ({ page }) => {
+  const { html } = await render(page, [
+    '````js', 'one', '```', '~~~~', '```` trailing', '`````   ', 'after',
+  ].join('\n'));
+  expect(html).toBe(
+    '<pre><code>one\n```\n~~~~\n```` trailing</code></pre><p>after</p>',
+  );
+});
+
 test('inline: nesting, code, strike, images', async ({ page }) => {
   const { html } = await render(page, '**bold *and em* too** `a*b*c` ~~gone~~ __strong__ ![logo](cid:1) ![](x)');
   expect(html).toBe(

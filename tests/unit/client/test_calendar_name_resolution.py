@@ -225,3 +225,54 @@ async def test_cross_calendar_reads_include_a_calendar_with_a_literal_percent(
     assert [(e["uid"], e["calendar_name"]) for e in events] == [
         ("imported-1", GOOGLE_IMPORT)
     ]
+
+
+async def test_cross_calendar_read_tolerates_a_calendar_deleted_after_listing(mocker):
+    client = _client(["vanished"])
+    mocker.patch.object(
+        client,
+        "get_calendar_events",
+        AsyncMock(side_effect=CalendarNotFoundError("vanished")),
+    )
+    mocker.patch.object(client, "list_calendars", AsyncMock(return_value=[]))
+    slots: list[list[dict]] = [[]]
+    failures: list[dict[str, str]] = []
+
+    await client._events_from_calendar(
+        {"name": "vanished"},
+        None,
+        None,
+        None,
+        anyio.CapacityLimiter(1),
+        slots,
+        0,
+        failures=failures,
+    )
+
+    assert slots == [[]]
+    assert failures == []
+
+
+async def test_cross_calendar_read_reports_not_found_when_calendar_still_exists(mocker):
+    client = _client(["present"])
+    error = CalendarNotFoundError("present")
+    mocker.patch.object(client, "get_calendar_events", AsyncMock(side_effect=error))
+    mocker.patch.object(
+        client, "list_calendars", AsyncMock(return_value=[{"name": "present"}])
+    )
+    slots: list[list[dict]] = [[]]
+    failures: list[dict[str, str]] = []
+
+    await client._events_from_calendar(
+        {"name": "present"},
+        None,
+        None,
+        None,
+        anyio.CapacityLimiter(1),
+        slots,
+        0,
+        failures=failures,
+    )
+
+    assert slots == [[]]
+    assert failures == [{"calendar_name": "present", "error": str(error)}]
