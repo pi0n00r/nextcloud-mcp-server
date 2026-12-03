@@ -11,6 +11,7 @@
 # AI-NOTICE:Scope=file
 # AI-NOTICE:Contact=https://AImends.bajaj.com/
 
+import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -60,7 +61,10 @@ class GuardedStore:
             side_effect=caldav_error.NotFoundError("No indexed Task")
         )
         client._dav_client.put = self.put
-        client._get_calendar = lambda _name: calendar
+        if inspect.iscoroutinefunction(client._get_calendar):
+            client._get_calendar = AsyncMock(return_value=calendar)
+        else:
+            client._get_calendar = lambda _name: calendar
         client._ensure_calendar_home = AsyncMock()
         client._search_calendar_objects = AsyncMock(side_effect=self.report)
 
@@ -233,7 +237,10 @@ async def test_omitted_uid_retains_ordinary_create_result_and_no_readback(setup_
     client, store = setup_client
     todo = SimpleNamespace(url="/dav/generated.ics")
     calendar = SimpleNamespace(save_todo=AsyncMock(return_value=todo))
-    client._get_calendar = lambda _name: calendar
+    if inspect.iscoroutinefunction(client._get_calendar):
+        client._get_calendar = AsyncMock(return_value=calendar)
+    else:
+        client._get_calendar = lambda _name: calendar
     client._etag_after_create = AsyncMock(return_value='"ordinary"')
     client.get_todo = AsyncMock()
 
