@@ -229,6 +229,97 @@ class EditFileResponse(BaseResponse):
     )
 
 
+class GrepContextLine(BaseModel):
+    """A line around a match, cut off after a bounded number of characters."""
+
+    line: int = Field(description="1-based line number")
+    text: str = Field(description="The line, without its line ending")
+    clipped: bool = Field(
+        False, description="The line is longer and only its start is shown"
+    )
+
+
+class GrepFileMatch(BaseModel):
+    """One occurrence of the query in the file."""
+
+    line: int = Field(description="1-based line number of the occurrence")
+    column: int = Field(
+        description=(
+            "1-based character column where the occurrence starts. Several "
+            "occurrences on one line are separate matches with their own column."
+        )
+    )
+    text: str = Field(
+        description=(
+            "The line around the occurrence, without its line ending. Starts at "
+            "column text_column, so the occurrence begins at index "
+            "column - text_column of this string."
+        )
+    )
+    text_column: int = Field(
+        description="1-based column of the first character of text"
+    )
+    clipped: bool = Field(
+        description="The line is longer than text; the rest of it is left out"
+    )
+    before: list[GrepContextLine] = Field(
+        default_factory=list, description="Lines just before the match"
+    )
+    after: list[GrepContextLine] = Field(
+        default_factory=list, description="Lines just after the match"
+    )
+
+
+class GrepFileResponse(BaseResponse):
+    """Response model for a literal search within one text file."""
+
+    path: str = Field(description="File that was searched")
+    query: str = Field(description="The literal string searched for")
+    etag: str | None = Field(
+        None,
+        description=(
+            "ETag of the content that was searched. None if the server did not "
+            "return one."
+        ),
+    )
+    size: int = Field(description="Size of the file in bytes")
+    matches: list[GrepFileMatch] = Field(
+        default_factory=list, description="Occurrences, in file order"
+    )
+    match_count: int = Field(description="Number of occurrences returned")
+    lines_scanned: int = Field(
+        description=(
+            "Number of the last line the search reached. When stop_reason is "
+            "set, that line may have been searched only in part: occurrences "
+            "after the last returned match may remain on it."
+        )
+    )
+    scan_complete: bool = Field(
+        description=(
+            "Every line of the file was searched. Only then does an empty "
+            "matches list mean the query does not occur in the file."
+        )
+    )
+    truncated: bool = Field(
+        description=(
+            "More occurrences were found than are returned (see stop_reason). "
+            "The file has at least one more occurrence after the last match."
+        )
+    )
+    stop_reason: Literal["match_limit", "response_limit", "time_limit"] | None = Field(
+        None,
+        description=(
+            "Why the search stopped before the end of the file: the match "
+            "limit, the response size limit, or the time limit. None when "
+            "scan_complete is true."
+        ),
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What was left out and how to continue, if anything",
+    )
+
+
 class CreateDirectoryResponse(StatusResponse):
     """Response model for directory creation."""
 
@@ -433,6 +524,94 @@ class ReadVersionResponse(ReadFileResponse):
     label: Optional[str] = Field(None, description="Version label, when set")
     author: Optional[str] = Field(
         None, description="User id of whoever created this revision, when recorded"
+    )
+
+
+class VersionDiffSide(BaseModel):
+    """One side of a version comparison."""
+
+    version_id: str = Field(description="Version id from nc_webdav_list_versions")
+    is_current: bool = Field(
+        description="True when this side is the file's current content"
+    )
+    modified: Optional[str] = Field(None, description="Last-modified of this version")
+    size: Optional[int] = Field(
+        None, description="Bytes read and compared, None when not read"
+    )
+    content_type: Optional[str] = Field(None, description="MIME type of this version")
+    revision_etag: Optional[str] = Field(
+        None,
+        description=(
+            "Revision id of this version. Not the live file's ETag: never pass it "
+            "as nc_webdav_write_file's if_match"
+        ),
+    )
+    etag: Optional[str] = Field(
+        None,
+        description=(
+            "The live file's ETag, set only when is_current is true and the "
+            "content read matched it"
+        ),
+    )
+    label: Optional[str] = Field(None, description="Version label, when set")
+    author: Optional[str] = Field(
+        None, description="User id of whoever created this revision, when recorded"
+    )
+
+
+class DiffVersionsResponse(BaseResponse):
+    """Comparison of two versions of one file. Nothing is changed by it."""
+
+    path: str = Field(description="Path the versions belong to")
+    file_id: str = Field(description="Nextcloud file id")
+    from_version: VersionDiffSide = Field(description="The side the diff starts from")
+    to_version: VersionDiffSide = Field(description="The side the diff leads to")
+    result: Literal["equal", "different", "not_compared"] = Field(
+        description=(
+            "equal or different refers to the complete content of both sides, "
+            "byte for byte, never to the shown diff. not_compared means at least "
+            "one side could not be read in full (see not_compared_reason)"
+        )
+    )
+    not_compared_reason: Optional[
+        Literal["too_large", "content_missing", "changed_during_read"]
+    ] = Field(
+        None,
+        description=(
+            "too_large: a side exceeds the size limit. content_missing: a "
+            "historical version has no stored content (it may have expired). "
+            "changed_during_read: the file changed while it was read, list its "
+            "versions again"
+        ),
+    )
+    diff: Optional[str] = Field(
+        None,
+        description=(
+            "Unified diff from from_version to to_version. Lines keep their "
+            "endings, so CRLF, trailing whitespace and a missing final newline "
+            "show as changed lines. Empty when equal, None when no text diff "
+            "can be shown"
+        ),
+    )
+    diff_omitted_reason: Optional[Literal["binary", "not_utf8"]] = Field(
+        None,
+        description="Why the sides differ but no text diff is shown",
+    )
+    change_kinds: List[
+        Literal["bom", "line_endings", "final_newline", "whitespace_only"]
+    ] = Field(
+        default_factory=list,
+        description=(
+            "Changes that are hard to see in a rendered diff line, found on the "
+            "complete content"
+        ),
+    )
+    context_lines: int = Field(description="Unchanged lines shown around a change")
+    truncated: bool = Field(
+        False, description="True when the diff was cut off at the response limit"
+    )
+    notes: List[str] = Field(
+        default_factory=list, description="Explanations of the result, if any"
     )
 
 
