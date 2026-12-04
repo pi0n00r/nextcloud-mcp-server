@@ -284,6 +284,16 @@ gates. When published, container images use exact package tags and support
 amd64 and arm64. A source release does not imply a matching container package,
 and a floating `latest` container tag is intentionally not published.
 
+Upstream changes are merged and tested as parity checkpoints. A checkpoint is
+not automatically a release: runtime-changing checkpoints accumulate while an
+upstream merge burst is active, then publish as one coherent source release.
+Administrative-only checkpoints are recorded without publication. Container
+packages are deliberately less frequent and require a separate container,
+compatibility, or standalone-consumer reason.
+
+See [Release and package policy](docs/release-policy.md) for the event-driven
+burst signals and publication gates.
+
 - [Latest release](https://github.com/pi0n00r/nextcloud-mcp-server/releases/latest)
 - [Container package](https://github.com/pi0n00r/nextcloud-mcp-server/pkgs/container/nextcloud-mcp-server)
 - [Changelog](CHANGELOG.md)

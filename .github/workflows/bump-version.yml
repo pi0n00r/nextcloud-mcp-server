@@ -11,9 +11,10 @@
 
 name: Bump version
 
-# Fork policy: do not auto-bump versions on master pushes. Version numbers
-# are release-governance signals, not a Commitizen side effect. Run manually
-# only when the operator intends to cut a release.
+# Fork policy: do not auto-bump versions on master pushes. Upstream parity
+# checkpoints may merge continuously without publication. Run this workflow
+# only after the event-driven release gate in docs/release-policy.md selects a
+# coherent source release; container publication remains a separate decision.
 on:
   workflow_dispatch:
 
