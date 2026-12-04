@@ -18,12 +18,12 @@ AI-NOTICE:Contact=https://AImends.bajaj.com/
 **A production-ready Model Context Protocol server for Nextcloud.**
 
 Give AI assistants controlled access to files, calendars, contacts, notes,
-Deck, Talk, and other Nextcloud application surfaces through 212 application
+Deck, Talk, and other Nextcloud application surfaces through 217 application
 tools, with capability-gated semantic search and SAR tools when configured.
 
 [![Tests](https://github.com/pi0n00r/nextcloud-mcp-server/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/pi0n00r/nextcloud-mcp-server/actions/workflows/test.yml)
 [![Latest release](https://img.shields.io/github/v/release/pi0n00r/nextcloud-mcp-server?label=release)](https://github.com/pi0n00r/nextcloud-mcp-server/releases/latest)
-[![Container](https://img.shields.io/badge/GHCR-v2.11.0-2496ED?logo=docker&logoColor=white)](https://github.com/pi0n00r/nextcloud-mcp-server/pkgs/container/nextcloud-mcp-server)
+[![Container](https://img.shields.io/badge/GHCR-v2.12.0-2496ED?logo=docker&logoColor=white)](https://github.com/pi0n00r/nextcloud-mcp-server/pkgs/container/nextcloud-mcp-server)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/pi0n00r/nextcloud-mcp-server)](LICENSE)
 
@@ -61,11 +61,11 @@ automation:
 
 | Property | Value |
 |---|---|
-| **Current tool surface** | 212 tools across 16 Nextcloud application surfaces, plus capability-gated semantic search and 7 SAR tools |
+| **Current tool surface** | 217 tools across 16 Nextcloud application surfaces, plus capability-gated semantic search and 7 SAR tools |
 | **Transports** | Streamable HTTP and stdio |
-| **Latest Multi-User and Personal release** | `v2.11.0` (application `0.240.0`): original-byte downloads, byte-exact Note attachments, and per-tool disabling |
-| **Latest Multi-User and Personal package** | `ghcr.io/pi0n00r/nextcloud-mcp-server:v2.11.0` (application `0.240.0`) |
-| **Stable line** | `v1.12.17` (application `0.212.0`) |
+| **Latest Multi-User and Personal release** | `v2.12.0` (application `0.244.0`): bounded file grep and version comparison, Deck board lifecycle tools, and tag allowlisting |
+| **Latest Multi-User and Personal package** | `ghcr.io/pi0n00r/nextcloud-mcp-server:v2.12.0` (application `0.244.0`) |
+| **Stable line** | `v1.12.18` (application `0.212.0`) |
 | **Architectures** | `linux/amd64`, `linux/arm64` |
 | **Authentication** | Nextcloud app password |
 | **Operations** | Liveness/readiness probes, Prometheus metrics, OpenTelemetry |
@@ -135,7 +135,7 @@ docker run --detach \
   --publish 0.0.0.0:8000:8000 \
   --publish '[::]:8000:8000' \
   --env-file ~/.config/nextcloud-mcp/env \
-  ghcr.io/pi0n00r/nextcloud-mcp-server:v2.11.0
+  ghcr.io/pi0n00r/nextcloud-mcp-server:v2.12.0
 ```
 
 Verify the service before connecting a client:
@@ -159,7 +159,7 @@ deployment details and health-check configuration.
 For a local stdio integration:
 
 ```bash
-git clone --branch v2.11.0 --depth 1 \
+git clone --branch v2.12.0 --depth 1 \
   https://github.com/pi0n00r/nextcloud-mcp-server.git
 cd nextcloud-mcp-server
 uv sync --locked
@@ -177,12 +177,12 @@ The current full single-user source profile exposes the following tool surface:
 
 | Surface | Tools | Coverage |
 |---|---:|---|
-| **Deck** | 38 | Boards, stacks, cards, comments, labels, assignees, attachments and dependencies |
+| **Deck** | 41 | Boards, stacks, cards, comments, labels, assignees, attachments and dependencies |
 | **Collectives** | 20 | Collectives, pages, tags, hierarchy, trash and restore |
 | **Calendar and Tasks** | 18 | Events, todos, recurring-task backlog/current occurrence, availability, bulk operations |
 | **Cookbook** | 13 | Recipes, categories, keywords, imports, configuration |
 | **Shopping List** | 12 | Lists, items, bulk ingredient entry, completion and checked-item cleanup |
-| **Files (WebDAV)** | 26 | Read/write, in-place text editing, image viewing, search, move/copy, directories, favorites, comments, file tags, trash restore, version read/rollback and version labels |
+| **Files (WebDAV)** | 28 | Read/write, in-place text editing, image viewing, bounded literal grep, search, move/copy, directories, favorites, comments, file tags, trash restore, version read/rollback, comparison and version labels |
 | **Contacts** | 11 | Address books, byte-preserving create/patch/replace/delete |
 | **News** | 8 | Feeds, folders, items, unread/starred views, feed health |
 | **Notes** | 8 | Create, read, update, append, search, attachments and bounded listing with total count |
@@ -193,7 +193,7 @@ The current full single-user source profile exposes the following tool surface:
 | **Whiteboard** | 2 | Bounded read-only board discovery and compact element inspection |
 | **Lucarne** | 14 | Channels, catalogues and playlists through the optional Lucarne AppAPI app |
 | **Activity** | 2 | Incremental activity-stream reads and filter discovery |
-| **Total** | **212** | Tools in the current full single-user source profile |
+| **Total** | **217** | Tools in the current full single-user source profile |
 
 MCP resources provide additional structured browsing paths. Optional semantic
 search adds cross-application retrieval for supported content when its

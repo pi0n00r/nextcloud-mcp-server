@@ -5,6 +5,24 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v2.12.0 (2026-12-04)
+
+### Added
+
+- `nc_webdav_grep_file` performs bounded literal searches within one text file.
+- `nc_webdav_diff_versions` compares two file versions, or a stored version
+  with the current file, without restoring either version.
+- Deck boards can be updated, deleted, and restored through first-class tools.
+- `ALLOWED_TAGS` provides a fail-closed file-tag allowlist for file tools.
+
+### Fixed
+
+- App links follow the Nextcloud instance's pretty-URL setting instead of
+  hard-coding `/index.php` for every route.
+- Partial Deck board updates retain omitted title, colour, and archive fields.
+- Shared Deck cards and Notes are deduplicated tenant-wide before embedding.
+- The file-tag allowlist also covers literal grep and version-diff reads.
+
 ## Bridgette v2.11.0 (2026-12-03)
 
 ### Added
