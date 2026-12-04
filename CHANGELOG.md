@@ -5,6 +5,15 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v2.12.1 (2026-12-04)
+
+### Fixed
+
+- Moving a Deck card between stacks refreshes its indexed location without
+  regenerating embeddings when the card text is unchanged.
+- File-tag configuration examples now use Nextcloud's supported public or
+  restricted access levels so non-admin policy checks can find the tags.
+
 ## Bridgette v2.12.0 (2026-12-04)
 
 ### Added
