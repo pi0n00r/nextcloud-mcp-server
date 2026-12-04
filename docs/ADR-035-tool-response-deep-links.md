@@ -20,9 +20,10 @@ AI-NOTICE:Contact=https://AImends.bajaj.com/
 
 ## Context
 
-`nc_semantic_search` was the only tool that gave a user a way back to a search
-source. Every other tool returned ids and titles with no way to reach the content
-in Nextcloud — an agent could say
+`nc_semantic_search` was the only tool that gave a user a way back to the source
+of an answer: `SemanticSearchResult.url` carries a deep link into the Astrolabe
+chunk viewer, built by `astrolabe_links.chunk_url()`. Every other tool returned
+ids and titles with no way to reach the content in Nextcloud — an agent could say
 "your Q3 plan note mentions X" but could not offer to open it.
 
 We wanted the same affordance for the Notes, Files and Deck tools.
@@ -60,8 +61,10 @@ is available on the protocol version we target: `Result._meta` has existed since
 `schema/2024-11-05/schema.ts`, the 2025-11-25 schema defines it with
 `CallToolResult extends Result`, and our pinned `mcp` 1.29
 (`LATEST_PROTOCOL_VERSION = "2025-11-25"`) carries it and passes it through
-dispatch verbatim. The blocker is purely client support. A future `_meta`
-implementation should choose its namespace at implementation time.
+dispatch verbatim. The blocker is purely client support. Adopting it later is
+tracked on Deck board 12; the intended key is `com.astrolabecloud.mcp/links`,
+legal under the 2025-11-25 naming rules because a prefix is reserved only when
+its *second* label is `mcp`/`modelcontextprotocol`.
 
 ### 2. A decorator, not population at each construction site
 
@@ -87,9 +90,45 @@ pretty URLs, because Deck's `router.js` builds its history base from
 `generateUrl()` and assumes that contains `/index.php/`. The server answers the
 redirect route with `linkToRouteAbsolute()`, which leaves `index.php` out exactly
 when pretty URLs are on. The route has existed since Deck 1.6.1 (Nextcloud 23),
-so no supported Deck version lacks it. Board and stack links have no redirect route and keep the
-bug until Deck fixes its router. The decorator stays, because it is still the one
-place every tool's links are filled in.
+so no supported Deck version lacks it. Board and stack links have no redirect
+route; they follow the pretty-URL rule below instead. The decorator stays,
+because it is still the one place every tool's links are filled in.
+
+### 4. App routes follow the instance's pretty-URL setting
+
+**Amended.** A link is one of two kinds of route:
+
+- A **server route** is answered by the server itself, with a redirect or a
+  download: `/index.php/f/{fileid}`, Deck's card redirect route and Deck's
+  attachment route. `/index.php` works on these whether pretty URLs are on or
+  off, so they keep it.
+- An **app route** returns the app's page, and the app's own frontend router
+  then reads the rest of the path, assuming the form the instance uses. Links to
+  a note, a Deck board or stack, and a collective or page in Collectives are
+  app routes. With pretty URLs on, an `/index.php/apps/notes/note/{id}` link lands on
+  a doubled `/apps/notes/index.php/apps/notes/...` path: Notes opens the note
+  viewed last, and Collectives shows no page. With pretty URLs off, the bare
+  `/apps/...` form returns 404. The server answers 200 to the wrong form, so
+  only the link's path shows the bug, not a status check.
+
+Neither form can be hardcoded, so app routes take the form the instance reports:
+`capabilities.core["mod-rewrite-working"]` on the OCS capabilities endpoint,
+which Nextcloud computes with the same expression as the frontend's
+`modRewriteWorking`. Only an explicit `true` drops `/index.php`. A missing or
+non-boolean value, or a failed lookup, keeps `/index.php` (what every link used
+before), and the lookup never fails the tool call. The value comes from the
+per-user capabilities cache in `capabilities.py`, and `@with_links` reads it only
+when the response holds an item with an app route, so file-only responses cost
+no lookup. `record_url()`, which builds the record viewer's `deep_link` outside
+the walker, takes the same value. A base URL with a subdirectory keeps working:
+the prefix goes after the base.
+
+Collectives links are built from ids alone, `/apps/collectives/c-{collectiveId}`
+and `.../c-{collectiveId}/p-{pageId}`; the app opens them and then rewrites the
+address with the real slugs (checked on Collectives 4.8). A page does not carry
+its collective's id, so its builder reads `collective_id` from the response
+holding it (`GetPageResponse` gained that field). Trashed collectives and pages
+get no link, since they do not open.
 
 `with_links` returns the same model instance it received, so declared return
 annotations stay truthful, the advertised `outputSchema` is unchanged, and the
@@ -130,14 +169,15 @@ cannot silently return `None`.
   One weaker case: a card link goes through Deck's redirect route, so a card
   deleted after the response was built does not 404. Deck redirects a card the
   user cannot read to its board list instead.
-- No new configuration: the base URL follows the existing
-  `NEXTCLOUD_PUBLIC_URL` -> `NEXTCLOUD_PUBLIC_ISSUER_URL` -> `NEXTCLOUD_HOST`
+- No new configuration: `browser_base()` follows the existing
+  `NEXTCLOUD_PUBLIC_URL` → `NEXTCLOUD_PUBLIC_ISSUER_URL` → `NEXTCLOUD_HOST`
   fallback chain.
   Deployments that never set a public URL simply get no links.
 - Response schemas gain an optional field — additive and backwards compatible.
-- Browser routes hardcode `/index.php`. These are URLs a browser opens, so
-  `BaseNextcloudClient._resolve_url` never sees them and the "never hardcode
-  `/index.php`" rule for API paths does not apply.
+- Server routes hardcode `/index.php`, as `ASTROLABE_APP_PATH` does, and app
+  routes add it when the instance needs it (decision 4). These are URLs a browser
+  opens, so `BaseNextcloudClient._resolve_url` never sees them and the "never
+  hardcode `/index.php`" rule for API paths does not apply.
 - `list_directory`'s PROPFIND now requests `oc:fileid`. It previously did not,
   so `FileInfo.file_id` was always `None` for directory listings even though the
   model declared it — a latent gap the file links surfaced. The search PROPFINDs

@@ -22,6 +22,58 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 - Files hidden by excluded tags remain unavailable to the document viewer and
   original-byte download resource.
 
+## v0.244.0 (2026-12-04)
+
+### Feat
+
+- **webdav**: add nc_webdav_diff_versions read-only version diff (#1985)
+
+### Fix
+
+- **webdav**: note an unverified current read in version diff (#1985)
+- **webdav**: map a vanished current file to changed_during_read in version diff (#1985)
+
+## v0.243.0 (2026-12-04)
+
+### Feat
+
+- **webdav**: add nc_webdav_grep_file for literal search in one text file
+
+### Fix
+
+- **webdav**: apply ALLOWED_TAGS policy in nc_webdav_grep_file
+- **webdav**: grep_file ends after-context at invalid UTF-8 past a limit
+- **webdav**: grep_file continuation hint and shared query check
+
+## v0.242.2 (2026-12-04)
+
+### Fix
+
+- **links**: follow the instance's pretty-URL setting for app routes
+- **elicitation**: link the Astrolabe personal settings section
+
+## v0.242.1 (2026-12-04)
+
+### Fix
+
+- **vector**: check shared Deck cards and notes tenant-wide before re-embedding
+
+## v0.242.0 (2026-12-04)
+
+### Feat
+
+- **deck**: add deck_update_board, deck_delete_board and deck_undo_delete_board tools
+
+### Fix
+
+- **deck**: carry over unset fields in DeckClient.update_board
+
+## v0.241.0 (2026-12-04)
+
+### Feat
+
+- **files**: ALLOWED_TAGS fail-closed tag allowlist for the file tools
+
 ## v0.240.0 (2026-12-03)
 
 ### Feat
