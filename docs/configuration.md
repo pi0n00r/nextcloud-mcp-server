@@ -1745,13 +1745,20 @@ EXCLUDED_TAGS=confidential,no-ai,private
 Then create the tags in Nextcloud (one-time, as admin):
 
 ```bash
-docker compose exec app php occ tag:add 'no-ai' --user-visible=true --user-assignable=false
+docker compose exec app php occ tag:add no-ai restricted
 ```
 
-`--user-assignable=false` is **strongly recommended** for the threat model
-this feature is designed to address — see *Security considerations* below.
-Tag any file or folder with one of these tags from the Nextcloud UI to
-hide it from the MCP tools.
+`tag:add` requires the tag name and access level. Use `public` when users may
+see and assign the tag, or `restricted` when users may see it but only admins
+and members of the tag's groups may assign it. Do not use `invisible`: non-admin
+policy checks cannot resolve an invisible tag. To change an existing tag, find
+its id with `occ tag:list`, then run
+`occ tag:edit --access=restricted --color="" <id>`.
+
+The `restricted` level is **strongly recommended** for the threat model this
+feature is designed to address — see *Security considerations* below. Tag any
+file or folder with one of these tags from the Nextcloud UI to hide it from the
+MCP tools.
 
 Empty (`EXCLUDED_TAGS=""`, the default) disables the feature entirely.
 

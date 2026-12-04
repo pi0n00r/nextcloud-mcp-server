@@ -11,6 +11,17 @@ Even in the default local mode the MCP server writes these keys on upsert, so a
 later migration to the external processor is friction-free (design §10.2).
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 from __future__ import annotations
 
 import uuid
@@ -54,6 +65,11 @@ SOURCE_BYTES = "source_bytes"
 # before this key carry no value and fall back to the file_path MatchText branch
 # until an admin payload backfill populates them (no re-embed).
 FOLDER_ANCESTORS = "folder_ancestors"
+
+# SHA-256 digest of the exact text used to embed a document. Deck uses this to
+# distinguish a real edit from the list-wide lastModified bump caused by moving
+# one card. Forward-only: legacy points without it take the normal re-index path.
+CONTENT_HASH = "content_hash"
 
 # Fixed platform namespace for deterministic chunk point IDs (design §2.2).
 # Derived once from ``uuid5(NAMESPACE_DNS, "astrolabe.cloud/mcp/point-id/v1")``

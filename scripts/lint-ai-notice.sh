@@ -57,6 +57,11 @@ FORK_TOUCHED=(
     "nextcloud_mcp_server/models/sharing.py"
     "nextcloud_mcp_server/observability/metrics.py"
     "nextcloud_mcp_server/providers/rerank.py"
+    "nextcloud_mcp_server/vector/payload_keys.py"
+    "nextcloud_mcp_server/vector/placeholder.py"
+    "nextcloud_mcp_server/vector/processor.py"
+    "nextcloud_mcp_server/vector/scanner.py"
+    "nextcloud_mcp_server/vector/text_content.py"
     "nextcloud_mcp_server/sar_plugin.py"
     "nextcloud_mcp_server/serialization.py"
     "nextcloud_mcp_server/server/calendar.py"
@@ -115,6 +120,7 @@ FORK_TOUCHED=(
     "tests/unit/test_webdav_edit_file.py"
     "tests/unit/test_webdav_view_image.py"
     "tests/unit/test_webhook_endpoint.py"
+    "tests/unit/vector/test_deck_content_refresh.py"
 )
 
 failures=0
