@@ -5,6 +5,28 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.18 (2026-12-04)
+
+### Fix
+
+- **deck**: retain omitted title, colour, and archived fields when updating a
+  board instead of replacing them with Deck defaults
+- **links**: follow the Nextcloud instance's pretty-URL setting for Notes,
+  Deck, and Collectives links
+
+The application baseline remains `0.212.0`. This release contains compatible
+correctness backports only; it does not add the newer `2.x` tool surface.
+
+## v1.12.17 (2026-12-03)
+
+### Fix
+
+- **calendar**: preserve cross-calendar reads when a calendar disappears after
+  it was listed, while continuing to report failures for calendars that still
+  exist
+
+The application baseline remains `0.212.0`.
+
 ## v1.12.16 (2026-12-03)
 
 ### Fix
