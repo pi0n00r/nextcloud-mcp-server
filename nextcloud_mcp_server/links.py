@@ -83,6 +83,7 @@ def browser_base() -> str | None:
 
     return base.rstrip("/")
 
+
 # These are URLs a browser opens, so BaseNextcloudClient._resolve_url — which
 # prepends /index.php for bare /apps/... API calls — never sees them.
 #
