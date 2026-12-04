@@ -217,6 +217,7 @@ registered.
 - Optional pre-shared gateway secret for HTTP transport
 - Configurable DNS-rebinding protection
 - Tag-based file and folder exclusion through `EXCLUDED_TAGS`
+- Per-tool removal through `MCP_DISABLED_TOOLS`
 
 ### Search and document processing
 

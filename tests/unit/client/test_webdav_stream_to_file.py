@@ -467,3 +467,125 @@ async def test_stream_gives_up_after_repeated_429(tmp_path, mocker):
         await client.stream_to_file("/f.pdf", dest)
 
     assert not dest.exists()
+
+
+# --- get_note_attachment(max_bytes=...): capped in-memory read ---------------
+
+
+async def _chunks(body: bytes, size: int = 4):
+    for i in range(0, len(body), size):
+        yield body[i : i + size]
+
+
+def _attachment_client(response: httpx2.Response, seen: list[str]) -> WebDAVClient:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.path)
+        return response
+
+    http = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(handler), base_url="https://nc"
+    )
+    return _client_over(http)
+
+
+async def test_note_attachment_under_the_cap_returns_exact_bytes():
+    body = bytes(range(256))
+    seen: list[str] = []
+    client = _attachment_client(
+        httpx2.Response(
+            200,
+            content=_chunks(body),
+            headers={"content-type": "application/octet-stream"},
+        ),
+        seen,
+    )
+
+    content, mime_type = await client.get_note_attachment(7, "a.bin", max_bytes=256)
+
+    assert (content, mime_type) == (body, "application/octet-stream")
+    assert seen == ["/remote.php/dav/files/u/Notes/.attachments.7/a.bin"]
+
+
+async def test_note_attachment_cap_refuses_an_advertised_oversize():
+    """A Content-Length over the cap is refused before the body is read."""
+    client = _attachment_client(
+        httpx2.Response(200, content=b"x" * 11, headers={"content-length": "11"}),
+        [],
+    )
+
+    with pytest.raises(OversizeDownload, match="11 bytes") as exc:
+        await client.get_note_attachment(7, "a.bin", max_bytes=10)
+    assert exc.value.size == 11
+
+
+async def test_note_attachment_cap_holds_without_content_length():
+    """A chunked body (no Content-Length) is cut off once it passes the cap."""
+    client = _attachment_client(
+        httpx2.Response(200, content=_chunks(b"x" * 64)),
+        [],
+    )
+
+    with pytest.raises(OversizeDownload, match="exceeded 10 bytes"):
+        await client.get_note_attachment(7, "a.bin", max_bytes=10)
+
+
+async def test_note_attachment_cap_keeps_the_short_read_guard():
+    client = _attachment_client(
+        httpx2.Response(200, content=b"abc", headers={"content-length": "5"}),
+        [],
+    )
+
+    with pytest.raises(httpx2.RemoteProtocolError, match="Truncated download"):
+        await client.get_note_attachment(7, "a.bin", max_bytes=10)
+
+
+async def test_note_attachment_cap_keeps_http_errors():
+    client = _attachment_client(httpx2.Response(404), [])
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        await client.get_note_attachment(7, "a.bin", max_bytes=10)
+
+
+# --- read_file_capped: the capped buffered read behind nc://Files reads -------
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected_etag"), [({"etag": '"abc123"'}, "abc123"), ({}, None)]
+)
+async def test_read_file_capped_returns_the_get_etag(headers, expected_etag):
+    """The etag of the GET itself, so a caller can spot a file that changed
+    after its PROPFIND."""
+    seen: list[str] = []
+    client = _attachment_client(
+        httpx2.Response(200, content=b"zip", headers=headers), seen
+    )
+
+    result = await client.read_file_capped("d/a.zip", 256)
+
+    assert result == (b"zip", "application/octet-stream", expected_etag)
+    assert seen == ["/remote.php/dav/files/u/d/a.zip"]
+
+
+async def test_read_file_capped_aborts_a_body_larger_than_its_listed_size():
+    """A file listed small that streams more than the cap is cut off mid-body.
+
+    The PROPFIND size can be stale or wrong and the GET may carry no
+    Content-Length, so only the bytes that arrive can enforce the cap. The
+    transfer stops at the first chunk over it, not after the whole body.
+    """
+    chunk = b"x" * 1024
+    chunks_read = 0
+
+    async def body():
+        nonlocal chunks_read
+        for _ in range(100):
+            chunks_read += 1
+            yield chunk
+
+    client = _attachment_client(httpx2.Response(200, content=body()), [])
+
+    with pytest.raises(OversizeDownload, match="exceeded 4096 bytes") as exc:
+        await client.read_file_capped("listed-small.zip", 4096)
+
+    assert chunks_read == 5
+    assert exc.value.size == 5 * 1024
