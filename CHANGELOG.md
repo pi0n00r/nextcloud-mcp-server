@@ -23,6 +23,15 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 - Shared Deck cards and Notes are deduplicated tenant-wide before embedding.
 - The file-tag allowlist also covers literal grep and version-diff reads.
 
+## v0.244.1 (2026-12-04)
+
+### Fixed
+
+- Deck cards whose text is unchanged are no longer re-embedded when a move
+  changes their `lastModified` value; their location metadata is refreshed in
+  place instead.
+- Content-hash claim fallbacks now retain tracebacks for diagnosis.
+
 ## Bridgette v2.11.0 (2026-12-03)
 
 ### Added
