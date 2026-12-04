@@ -523,8 +523,12 @@ Notes:
 - **Retagging** a file between the two tags (unchanged content) reprocesses it:
   keyword→`vector-index` adds a dense vector; the reverse is absorbed by the
   dedup no-downgrade rule while any user still holds `vector-index`.
-- **Provisioning:** create/expose the `keyword-index` tag with `occ tag:add` or
-  the server's own `get_or_create_tag` path.
+- **Provisioning:** create/expose the `keyword-index` tag through the Astrolabe
+  Nextcloud app when installed, `occ tag:add`, or the server's own
+  `get_or_create_tag` path.
+- **System tags only:** Collectives page tags (Collectives 3.1.0+) are separate
+  from system tags, so a Collectives tag named `vector-index` or
+  `keyword-index` does not index the page.
 
 #### BM25 languages (stemming and stopwords)
 
