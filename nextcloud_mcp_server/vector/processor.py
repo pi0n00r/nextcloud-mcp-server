@@ -3,6 +3,17 @@
 Processes documents from stream: fetches content, generates embeddings, stores in Qdrant.
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 import time
 import uuid
@@ -93,6 +104,11 @@ from nextcloud_mcp_server.vector.sharing_state import (
     release_document_for_user,
 )
 from nextcloud_mcp_server.vector.spool import download_ceiling, spooled_document
+from nextcloud_mcp_server.vector.text_content import (
+    content_hash,
+    deck_card_location,
+    deck_card_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1413,21 +1429,15 @@ async def _index_document_inner(
             assert board is not None
             assert stack is not None
 
-            # Build content from card title and description
-            content_parts = [card.title]
-            if card.description:
-                content_parts.append(card.description)
-            content = "\n\n".join(content_parts)
+            # Keep this text construction byte-identical to the scanner's hash.
+            content = deck_card_text(card.title, card.description)
             title = card.title
 
             # Store deck-specific metadata
             file_metadata = {
-                "board_id": board.id,
-                "board_title": board.title,
-                "stack_id": stack.id,
-                "stack_title": stack.title,
+                **deck_card_location(board, stack, card),
+                payload_keys.CONTENT_HASH: content_hash(content),
                 "card_type": card.type,
-                "duedate": (card.duedate.isoformat() if card.duedate else None),
                 "archived": card.archived,
                 "owner": (
                     card.owner.uid if hasattr(card.owner, "uid") else str(card.owner)
@@ -2447,6 +2457,9 @@ async def _index_document_inner(
                             "card_type": file_metadata.get("card_type"),
                             "duedate": file_metadata.get("duedate"),
                             "owner": file_metadata.get("owner"),
+                            payload_keys.CONTENT_HASH: file_metadata.get(
+                                payload_keys.CONTENT_HASH
+                            ),
                         }
                         if doc_task.doc_type == "deck_card"
                         else {}

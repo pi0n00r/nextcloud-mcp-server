@@ -17,6 +17,17 @@ Placeholders contain:
 - queued_at timestamp
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 import time
 import uuid
@@ -27,6 +38,8 @@ from qdrant_client.models import FieldCondition, Filter, MatchValue, PointStruct
 
 from nextcloud_mcp_server.config import get_settings
 from nextcloud_mcp_server.providers import get_provider
+from nextcloud_mcp_server.vector import payload_keys
+from nextcloud_mcp_server.vector.collection_metadata import build_embedding_identity
 from nextcloud_mcp_server.vector.qdrant_client import get_qdrant_client
 
 logger = logging.getLogger(__name__)
@@ -258,6 +271,91 @@ async def query_document_metadata(
             "Error querying document metadata for %s_%s: %s", doc_type, doc_id, e
         )
         return None
+
+
+_MAX_CONTENT_HASH_CHUNKS = 256
+
+
+async def refresh_unchanged_deck_card(
+    *,
+    doc_id: str,
+    user_id: str,
+    modified_at: int,
+    text_hash: str,
+    location: dict[str, object],
+) -> bool:
+    """Refresh a moved card without embedding unchanged text again.
+
+    Every real chunk must be present, carry the same content hash, and use the
+    active embedding model. Any missing, mixed, oversized, or unreadable index
+    falls back to the ordinary re-index path.
+    """
+    try:
+        qdrant_client = await get_qdrant_client()
+        settings = get_settings()
+        document_filter = Filter(
+            must=[
+                FieldCondition(key="user_id", match=MatchValue(value=user_id)),
+                FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+                FieldCondition(key="doc_type", match=MatchValue(value="deck_card")),
+                FieldCondition(key="is_placeholder", match=MatchValue(value=False)),
+            ]
+        )
+        points, next_offset = await qdrant_client.scroll(
+            collection_name=settings.get_collection_name(),
+            scroll_filter=document_filter,
+            limit=_MAX_CONTENT_HASH_CHUNKS,
+            with_payload=[
+                payload_keys.CONTENT_HASH,
+                payload_keys.EMBEDDING_IDENTITY,
+                "chunk_index",
+                "total_chunks",
+            ],
+            with_vectors=False,
+        )
+        if next_offset is not None or not points:
+            return False
+
+        payloads = [dict(point.payload or {}) for point in points]
+        total = payloads[0].get("total_chunks")
+        identity = build_embedding_identity(settings)
+        complete = (
+            isinstance(total, int)
+            and total > 0
+            and all(
+                payload.get(payload_keys.CONTENT_HASH) == text_hash
+                and payload.get(payload_keys.EMBEDDING_IDENTITY) == identity
+                and payload.get("total_chunks") == total
+                for payload in payloads
+            )
+            and sorted(payload.get("chunk_index", -1) for payload in payloads)
+            == list(range(total))
+        )
+        if not complete:
+            return False
+
+        await qdrant_client.set_payload(
+            collection_name=settings.get_collection_name(),
+            payload={**location, "modified_at": modified_at},
+            points=document_filter,
+            wait=True,
+        )
+        logger.debug(
+            "Refreshed Deck card %s location for user %s without embedding",
+            doc_id,
+            user_id,
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001 - fail closed to normal indexing
+        logger.warning(
+            "Could not verify unchanged Deck card %s for user %s (%s); "
+            "embedding it again",
+            doc_id,
+            user_id,
+            exc,
+            exc_info=True,
+        )
+        return False
 
 
 async def delete_placeholder_point(

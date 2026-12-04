@@ -3,6 +3,17 @@
 Periodically scans enabled users' content and queues changed documents for processing.
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 import secrets
 import time
@@ -48,10 +59,16 @@ from nextcloud_mcp_server.vector.mail_content import (
 )
 from nextcloud_mcp_server.vector.placeholder import (
     query_document_metadata,
+    refresh_unchanged_deck_card,
     write_placeholder_point,
 )
 from nextcloud_mcp_server.vector.qdrant_client import get_qdrant_client
 from nextcloud_mcp_server.vector.queue.ports import TaskProducer
+from nextcloud_mcp_server.vector.text_content import (
+    content_hash,
+    deck_card_location,
+    deck_card_text,
+)
 
 if TYPE_CHECKING:
     from nextcloud_mcp_server.search.algorithms import NextcloudClientProtocol
@@ -2363,7 +2380,17 @@ async def scan_deck_cards(
                     if existing_metadata is None:
                         needs_indexing = True
                     elif existing_metadata.get("modified_at", 0) < modified_at:
-                        needs_indexing = True
+                        text_hash = content_hash(
+                            deck_card_text(card.title, card.description)
+                        )
+                        refreshed = await refresh_unchanged_deck_card(
+                            doc_id=doc_id,
+                            user_id=user_id,
+                            modified_at=modified_at,
+                            text_hash=text_hash,
+                            location=deck_card_location(board, stack, card),
+                        )
+                        needs_indexing = not refreshed
                     elif existing_metadata.get("is_placeholder", False):
                         queued_at = existing_metadata.get("queued_at", 0)
                         placeholder_age = time.time() - queued_at
