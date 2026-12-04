@@ -5,6 +5,18 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v1.12.19 (2026-12-04)
+
+### Fix
+
+- **vector**: refresh moved Deck cards' board, stack, due-date, and modification
+  metadata without regenerating embeddings when their text is unchanged
+- **configuration**: use Nextcloud's supported public or restricted access
+  levels when creating tags used by file policies
+
+The application baseline remains `0.212.0`. Legacy Deck index points re-embed
+once on their next modification, then gain the content hash used by this fix.
+
 ## v1.12.18 (2026-12-04)
 
 ### Fix
