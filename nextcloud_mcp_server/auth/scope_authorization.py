@@ -152,6 +152,23 @@ def require_scopes(*required_scopes: str):
                 else None
             )
 
+            if ctx is not None:
+                # Resource templates receive an SDK Context even when callers
+                # use MCPServer.read_resource() directly. Prefer the request
+                # Context published by our middleware when available: it
+                # carries the method needed to preserve ResourceError at the
+                # resources/read boundary.
+                try:
+                    published_ctx = current_context()
+                except LookupError:
+                    pass
+                else:
+                    if (
+                        getattr(published_ctx.request_context, "method", None)
+                        == "resources/read"
+                    ):
+                        ctx = published_ctx
+
             if ctx is None:
                 # No injected Context: static resources (the SDK refuses a ctx
                 # parameter on them) and direct calls. Recover the request's

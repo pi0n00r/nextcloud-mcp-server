@@ -453,6 +453,12 @@ _DEFAULTS: dict[str, Any] = {
     # timing out or exhausting memory rather than failing predictably. 0
     # disables the guard.
     "webdav_write_max_mb": 50.0,
+    # Whole-file cap (MB) on a nc://Files/{file_id}/{etag} resource read, the
+    # original bytes that nc_webdav_download_file links to. The read holds the
+    # whole file in server memory, then about 4/3 of it again as base64 in one
+    # JSON response, so this bounds memory per concurrent read. Conservative
+    # until host limits on resources/read are measured (ADR-043 OQ 1 and 6).
+    "webdav_download_max_mb": 10.0,
     # Transport security (MCP SDK TransportSecuritySettings). Default False
     # preserves the behaviour hardcoded before these knobs existed: MCP 1.23+
     # auto-enables localhost-only host checking, which breaks k8s/Docker service
@@ -635,6 +641,10 @@ _DEFAULTS: dict[str, Any] = {
     # Nextcloud system tag names. Files/folders carrying any of these tags
     # are hidden from WebDAV MCP tools. Empty = feature off.
     "excluded_tags": "",
+    # Operator-level tool removal: comma-separated MCP tool names (or a TOML
+    # list) unregistered at startup on both transports. Empty = feature off.
+    # See server/disabled_tools.py.
+    "mcp_disabled_tools": "",
     # MCP decomposition hook points (design §10). Every default reproduces
     # the current monolithic behavior; self-hosters who set none are
     # unaffected. See docs/architecture/mcp-decomposition.md (sibling repo).
@@ -868,6 +878,9 @@ _dynaconf = Dynaconf(
         Validator("DOCUMENT_MARKDOWN_MAX_PAGES", gte=0),
         # At least one parse must be able to run.
         Validator("DOCUMENT_PARSE_PROCESS_SLOTS", gte=1),
+        # A download link needs some room. There is no "0 disables": the read
+        # holds the whole file in memory, so an unbounded one is never safe.
+        Validator("WEBDAV_DOWNLOAD_MAX_MB", gt=0),
         # >=1: pymupdf4llm treats graphics_limit=0 as "no cap", which would
         # re-expose the OOM this guards against.
         Validator("DOCUMENT_PDF_GRAPHICS_LIMIT", gte=1),
@@ -1642,6 +1655,8 @@ class Settings:
     # Pre-flight cap (MB) on nc_webdav_write_file's content (see _DEFAULTS
     # for rationale). 0 disables the guard.
     webdav_write_max_mb: float = 50.0
+    # Whole-file cap (MB) on a nc://Files resource read (see _DEFAULTS).
+    webdav_download_max_mb: float = 10.0
     # Transport security. See _DEFAULTS for why the protection defaults off.
     mcp_dns_rebinding_protection: bool = False
     # Deprecated aliases; MCP_ALLOWED_HOSTS / MCP_ALLOWED_ORIGINS win.
@@ -1814,6 +1829,10 @@ class Settings:
     # Nextcloud system tag names. Files/folders carrying any of these tags
     # are hidden from WebDAV MCP tools.
     excluded_tags: str = ""
+
+    # MCP_DISABLED_TOOLS: tool names removed at startup (server/disabled_tools.py).
+    # A string ("a, b") or, from TOML syntax, a list (["a", "b"]).
+    mcp_disabled_tools: str | list[str] = ""
 
     # MCP decomposition hook points (design §10, opt-in). All defaults
     # reproduce the current monolith; validated in __post_init__.

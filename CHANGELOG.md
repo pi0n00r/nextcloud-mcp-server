@@ -5,6 +5,61 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v2.11.0 (2026-12-03)
+
+### Added
+
+- Original file bytes can be downloaded through a version-bound MCP resource
+  without placing the binary payload in the model context.
+- `MCP_DISABLED_TOOLS` removes named tools consistently from HTTP and stdio,
+  after Personal Edition dynamic discovery has registered its bounded tools.
+
+### Fixed
+
+- Notes attachments now preserve arbitrary bytes through MCP.
+- Download resources enforce the caller's file scope through Bridgette's
+  authenticated resource-request context.
+- Files hidden by excluded tags remain unavailable to the document viewer and
+  original-byte download resource.
+
+## v0.240.0 (2026-12-03)
+
+### Feat
+
+- **webdav**: nc_webdav_download_file and nc://Files/{file_id}/{etag} resource
+
+### Fix
+
+- **webdav**: cap nc://Files reads while they stream, keep the GET etag check
+
+### Refactor
+
+- **webdav**: share the path-to-file-info guard between the version and download tools
+
+## v0.239.0 (2026-12-03)
+
+### Feat
+
+- MCP_DISABLED_TOOLS removes individual MCP tools at startup
+
+## v0.238.1 (2026-12-03)
+
+### Fix
+
+- **document-viewer**: refuse files hidden by EXCLUDED_TAGS
+
+## v0.238.0 (2026-12-03)
+
+### BREAKING CHANGE
+
+- nc_notes_get_attachment now returns NoteAttachmentResponse
+(uri, note_id, filename, mime_type, size, encoding, content, message plus
+success/timestamp) instead of {uri, mimeType, data}.
+
+### Fix
+
+- **notes**: return note attachments byte for byte through MCP
+
 ## v0.237.6 (2026-12-03)
 
 ### Fix
