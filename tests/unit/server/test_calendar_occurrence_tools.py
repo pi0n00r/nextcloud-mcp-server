@@ -11,6 +11,7 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from nextcloud_mcp_server.client.calendar import CalendarEtagUnavailableError
 from nextcloud_mcp_server.server.calendar import configure_calendar_tools
 
 pytestmark = pytest.mark.unit
@@ -89,15 +90,39 @@ async def test_delete_with_recurrence_id_cancels_only_that_occurrence(
         event_uid="ev-1",
         ctx=mocker.MagicMock(),
         recurrence_id=RID,
+        etag='"caller"',
     )
 
     stub_client.calendar.delete_event.assert_not_called()
     stub_client.calendar.delete_event_occurrence.assert_awaited_once_with(
-        "Personal", "ev-1", RID
+        "Personal", "ev-1", RID, '"caller"'
     )
     assert result.success is True
     assert result.recurrence_id == RID
     assert "rest of the series is unchanged" in (result.message or "")
+
+
+async def test_delete_occurrence_without_etag_fails_closed(
+    calendar_tools, stub_client, mocker
+):
+    stub_client.calendar.delete_event_occurrence.side_effect = (
+        CalendarEtagUnavailableError(
+            "update_event requires a non-blank strong ETag for If-Match"
+        )
+    )
+
+    with pytest.raises(ToolError, match="occurrence deletion was not sent"):
+        await calendar_tools.get_tool("nc_calendar_delete_event").fn(
+            calendar_name="Personal",
+            event_uid="ev-1",
+            ctx=mocker.MagicMock(),
+            recurrence_id=RID,
+        )
+
+    stub_client.calendar.delete_event.assert_not_called()
+    stub_client.calendar.delete_event_occurrence.assert_awaited_once_with(
+        "Personal", "ev-1", RID, ""
+    )
 
 
 async def test_delete_without_recurrence_id_deletes_the_event(
@@ -120,7 +145,11 @@ async def test_delete_without_recurrence_id_deletes_the_event(
             "update_event_occurrence",
             {"title": "x", "etag": '"caller"'},
         ),
-        ("nc_calendar_delete_event", "delete_event_occurrence", {}),
+        (
+            "nc_calendar_delete_event",
+            "delete_event_occurrence",
+            {"etag": '"caller"'},
+        ),
     ],
 )
 async def test_unknown_occurrence_is_a_tool_error_not_a_series_write(

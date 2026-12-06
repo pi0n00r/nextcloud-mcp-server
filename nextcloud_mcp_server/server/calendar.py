@@ -597,6 +597,7 @@ def configure_calendar_tools(mcp: MCPServer):
         event_uid: str,
         ctx: Context,
         recurrence_id: str | None = None,
+        etag: str | None = None,
     ) -> DeleteEventResponse:
         """Delete a calendar event, or one occurrence of a recurring event.
 
@@ -605,7 +606,8 @@ def configure_calendar_tools(mcp: MCPServer):
         occurrence's original start, as ``nc_calendar_list_events`` reports it)
         only that occurrence is cancelled: the series gains an EXDATE and loses
         any override for it. An unknown or already-cancelled occurrence is an
-        error, never a silent no-op.
+        error, never a silent no-op. Cancelling one occurrence also requires the
+        current strong ``etag`` returned by the latest event read or listing.
 
         A missing event is reported as success (status 404) so retries are safe.
         A server *refusal* — a scheduled/iMIP object, or a stale entry in the
@@ -616,10 +618,26 @@ def configure_calendar_tools(mcp: MCPServer):
         if recurrence_id:
             try:
                 occurrence = await client.calendar.delete_event_occurrence(
-                    calendar_name, event_uid, recurrence_id
+                    calendar_name, event_uid, recurrence_id, etag or ""
                 )
             except ValueError as e:
                 raise ToolError(str(e)) from e
+            except CalendarEtagConflictError as exc:
+                current = (
+                    f" Current ETag: {exc.current_etag}."
+                    if exc.current_etag is not None
+                    else ""
+                )
+                raise ToolError(
+                    f"Calendar event {event_uid} was modified since it was read."
+                    f"{current} Read the event again and retry the occurrence "
+                    "deletion with its ETag."
+                ) from exc
+            except CalendarEtagUnavailableError as exc:
+                raise ToolError(
+                    f"{exc} The occurrence deletion was not sent; read the event "
+                    "again before retrying."
+                ) from exc
             return DeleteEventResponse(
                 success=True,
                 status_code=occurrence.get("status_code"),
