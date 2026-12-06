@@ -5,6 +5,24 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v0.246.2 (2026-12-05)
+
+### Fix
+
+- **auth**: drop per-user refresh locks once no caller holds them
+
+## v0.246.1 (2026-12-05)
+
+### Fix
+
+- **webdav**: stop the size-limit error from suggesting a synced client
+
+## v0.246.0 (2026-12-05)
+
+### Feat
+
+- **calendar**: change or cancel one occurrence of a recurring event
+
 ## v0.245.0 (2026-12-04)
 
 ### Feat
