@@ -74,9 +74,7 @@ async def test_move_one_and_cancel_one_occurrence(
     )
     after_move = await _occurrences(nc_client, weekly_series)
     current_third = next(
-        occurrence
-        for occurrence in after_move
-        if occurrence["recurrence_id"] == third
+        occurrence for occurrence in after_move if occurrence["recurrence_id"] == third
     )
     await nc_client.calendar.delete_event_occurrence(
         weekly_series["calendar"],
