@@ -1434,10 +1434,16 @@ async def test_write_file_raises_toolerror_when_content_exceeds_configured_max_s
 
     fn = webdav_tools["nc_webdav_write_file"].fn
     ctx = _mock_ctx(fake_client)
-    with pytest.raises(ToolError, match="WEBDAV_WRITE_MAX_MB"):
+    with pytest.raises(ToolError, match="WEBDAV_WRITE_MAX_MB") as exc_info:
         await fn(path="/Public/notes.md", content="hi", ctx=ctx)
 
     fake_client.webdav.write_file.assert_not_called()
+    # A size-limit refusal must not advertise another upload path as an
+    # automatic bypass. Raising the configured ceiling is an operator decision.
+    message = str(exc_info.value)
+    assert "operator-approved" in message
+    assert "web UI" not in message
+    assert "sync" not in message.lower()
 
 
 async def test_write_file_size_gate_disabled_when_max_mb_is_zero(
