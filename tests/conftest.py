@@ -2574,6 +2574,11 @@ async def playwright_oauth_token_no_custom_scopes(
     )
 
 
+def _should_cleanup_shared_test_session_state() -> bool:
+    """Return false while another xdist worker may use shared test users."""
+    return "PYTEST_XDIST_WORKER" not in os.environ
+
+
 @pytest.fixture(scope="session")
 async def test_users_setup(anyio_backend, nc_client: NextcloudClient):
     """
@@ -2687,41 +2692,44 @@ async def test_users_setup(anyio_backend, nc_client: NextcloudClient):
         yield test_user_configs
 
     finally:
-        # Cleanup: delete test users
-        logger.info("Cleaning up test users...")
-        for username in created_users:
-            try:
-                await nc_client.users.delete_user(username)
-                logger.info("Deleted test user: %s", username)
-            except Exception as e:
-                logger.warning("Error deleting test user %s: %s", username, e)
+        if _should_cleanup_shared_test_session_state():
+            logger.info("Cleaning up test users...")
+            for username in created_users:
+                try:
+                    await nc_client.users.delete_user(username)
+                    logger.info("Deleted test user: %s", username)
+                except Exception as e:
+                    logger.warning("Error deleting test user %s: %s", username, e)
 
-        # Clean up all app passwords from MCP server to prevent stale scanners
-        import subprocess
-
-        result = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "exec",
-                "-T",
-                "mcp-multi-user-basic",
-                "sqlite3",
-                "/app/data/tokens.db",
-                "DELETE FROM app_passwords;",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if result.returncode != 0:
-            logger.warning(
-                "Failed to clean up app passwords (rc=%s): %s",
-                result.returncode,
-                result.stderr,
+            # Clean up all app passwords from MCP server to prevent stale scanners.
+            result = subprocess.run(
+                [
+                    "docker",
+                    "compose",
+                    "exec",
+                    "-T",
+                    "mcp-multi-user-basic",
+                    "sqlite3",
+                    "/app/data/tokens.db",
+                    "DELETE FROM app_passwords;",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
+            if result.returncode != 0:
+                logger.warning(
+                    "Failed to clean up app passwords (rc=%s): %s",
+                    result.returncode,
+                    result.stderr,
+                )
+            else:
+                logger.info("Cleaned up all test app passwords")
         else:
-            logger.info("Cleaned up all test app passwords")
+            logger.info(
+                "Retaining shared test users and app passwords until the shared "
+                "xdist Nextcloud stack is torn down"
+            )
 
 
 async def _get_oauth_token_for_user(
