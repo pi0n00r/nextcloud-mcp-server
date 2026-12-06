@@ -72,8 +72,17 @@ async def test_move_one_and_cancel_one_occurrence(
         },
         before[1]["etag"],
     )
+    after_move = await _occurrences(nc_client, weekly_series)
+    current_third = next(
+        occurrence
+        for occurrence in after_move
+        if occurrence["recurrence_id"] == third
+    )
     await nc_client.calendar.delete_event_occurrence(
-        weekly_series["calendar"], weekly_series["uid"], third
+        weekly_series["calendar"],
+        weekly_series["uid"],
+        third,
+        current_third["etag"],
     )
 
     after = await _occurrences(nc_client, weekly_series)
@@ -107,7 +116,10 @@ async def test_unknown_occurrence_changes_nothing(
 
     with pytest.raises(ValueError, match="No occurrence"):
         await nc_client.calendar.delete_event_occurrence(
-            weekly_series["calendar"], weekly_series["uid"], not_an_occurrence
+            weekly_series["calendar"],
+            weekly_series["uid"],
+            not_an_occurrence,
+            before[0]["etag"],
         )
 
     assert await _occurrences(nc_client, weekly_series) == before

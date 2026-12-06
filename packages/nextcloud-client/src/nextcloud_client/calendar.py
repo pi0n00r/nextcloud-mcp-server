@@ -1901,7 +1901,7 @@ class CalendarClient:
         calendar_name: str,
         event_uid: str,
         recurrence_id: str,
-        etag: str = "",
+        etag: str,
     ) -> dict[str, Any]:
         """Cancel one occurrence of a recurring event, leaving the series as is.
 
