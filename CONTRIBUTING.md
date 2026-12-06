@@ -58,6 +58,32 @@ This project uses [commitizen](https://commitizen-tools.github.io/commitizen/) f
 
 > **Note:** The Helm chart has been moved to [cbcoutinho/helm-charts](https://github.com/cbcoutinho/helm-charts). The Astrolabe Nextcloud app has been moved to [cbcoutinho/astrolabe](https://github.com/cbcoutinho/astrolabe).
 
+### Maintained-fork parity checkpoints
+
+The maintained fork continuously merges and tests upstream changes so that
+catch-up work stays small. A successful catch-up is a parity checkpoint, not an
+automatic release.
+
+Create a source release when a tested checkpoint contains a coherent runtime,
+security, or compatibility benefit. Withhold it while upstream has a visible
+burst of substantial work in flight, then roll the settled changes into one
+release; intermediate version numbers may be skipped. Merge-only, CI,
+documentation, lockfile, dependency-metadata, and version-bookkeeping changes
+do not require a release by themselves.
+
+Packages are intentionally less frequent than source releases. Build and
+publish an installable package only when at least one of these applies:
+
+- the package or container contents must change for a runtime, security, or
+  compatibility fix;
+- an edition needs an installable candidate for parity or acceptance testing;
+- a supported consumer needs that artifact.
+
+Urgent security, regression, and compatibility fixes may ship immediately.
+Otherwise, keep validated runtime changes under `Unreleased` until the next
+coherent checkpoint. A release never implies that every edition needs a new
+package.
+
 ### Commit Message Format
 
 Use [conventional commits](https://www.conventionalcommits.org/):
