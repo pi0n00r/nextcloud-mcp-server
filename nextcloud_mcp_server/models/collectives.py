@@ -84,6 +84,19 @@ class PageInfo(BaseModel):
     url: str | None = Field(default=None, description=PAGE_URL_DESCRIPTION)
 
 
+def page_file_path(page: PageInfo) -> str | None:
+    """WebDAV path of a page's markdown file: collectivePath/filePath/fileName.
+
+    ``filePath`` is empty for a root-level page. ``None`` when the page record
+    carries no ``collectivePath`` (the file cannot be located). Shared by the
+    Collectives tools and the indexer, so both read the same file.
+    """
+    if not (page.collectivePath and page.fileName):
+        return None
+    parts = [page.collectivePath, page.filePath, page.fileName]
+    return "/".join(p.strip("/") for p in parts if p)
+
+
 class CollectiveTag(BaseModel):
     """A tag within a Collective (separate from Nextcloud system tags)."""
 
@@ -146,6 +159,14 @@ class GetPageResponse(BaseResponse):
         default=None,
         description="Page markdown content (fetched via WebDAV)",
     )
+    etag: str | None = Field(
+        default=None,
+        description=(
+            "Version tag of the page's markdown file. Pass it to "
+            "collectives_update_page_content as etag so the update fails "
+            "instead of overwriting a change made since this read."
+        ),
+    )
 
 
 class CreatePageResponse(BaseResponse):
@@ -155,6 +176,26 @@ class CreatePageResponse(BaseResponse):
     title: str = Field(description="Created page title")
     collective_id: int = Field(description="Collective ID")
     parent_id: int = Field(description="Parent page ID")
+    etag: str | None = Field(
+        default=None,
+        description="Version tag of the page's markdown file after content was written",
+    )
+    url: str | None = Field(default=None, description=PAGE_URL_DESCRIPTION)
+
+
+class UpdatePageContentResponse(BaseResponse):
+    """Response for writing a page's markdown content."""
+
+    id: int = Field(description="Page ID")
+    collective_id: int = Field(description="Collective ID")
+    etag: str | None = Field(
+        default=None,
+        description="New version tag of the page's markdown file, for the next update",
+    )
+    replacements: int | None = Field(
+        default=None, description="Occurrences replaced, when edits were applied"
+    )
+    size: int = Field(description="Size of the page content in bytes")
     url: str | None = Field(default=None, description=PAGE_URL_DESCRIPTION)
 
 
