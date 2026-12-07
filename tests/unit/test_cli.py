@@ -64,9 +64,7 @@ def test_help_message_displays_all_options(runner):
     assert "--dual-stack" in result.output
 
 
-def test_dual_stack_option_is_forwarded_to_uvicorn(
-    runner, clean_env, monkeypatch
-):
+def test_dual_stack_option_is_forwarded_to_uvicorn(runner, clean_env, monkeypatch):
     """The opt-in listener flag reaches the maintained Uvicorn fork."""
     monkeypatch.setenv("NEXTCLOUD_HOST", "https://cloud.example.com")
     monkeypatch.setenv("NEXTCLOUD_USERNAME", "admin")
