@@ -125,8 +125,21 @@ jobs:
           leaked = [m for m in ("nextcloud_mcp_server", "mcp", "dynaconf", "prometheus_client", "sqlalchemy") if u.find_spec(m)]
           assert not leaked, leaked
           '
-      - name: Publish
-        run: uv publish
+      # Client first: the server pins nextcloud-client==<this version>, so a
+      # server published without its client is uninstallable from PyPI. If the
+      # client upload fails, the job stops before the server goes out. Trusted
+      # publishing must be configured for both PyPI projects.
+      #
+      # --check-url skips files PyPI already has, so re-running a release whose
+      # client went out but whose server upload failed retries only the server.
+      #
+      # Only these two: `uv build --all-packages` also builds plugins/* (SAR,
+      # the example), which ship in images and are never published. Their
+      # `Private :: Do Not Upload` classifier makes PyPI reject them anyway.
+      - name: Publish nextcloud-client
+        run: uv publish --check-url https://pypi.org/simple/ dist/nextcloud_client-*
+      - name: Publish nextcloud-mcp-server
+        run: uv publish --check-url https://pypi.org/simple/ dist/nextcloud_mcp_server-*
 
   github-release:
     name: Create GitHub Release

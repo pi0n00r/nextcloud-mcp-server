@@ -25,8 +25,8 @@ extension (apps spec 2026-01-26) via the python-sdk's `mcp.server.apps.Apps`:
 | Piece | Where | Role |
 |---|---|---|
 | View | `ui://nextcloud-mcp/document-viewer.html` (`apps/document_viewer/view.html`) | ~1,000 lines of HTML/JS, pdf.js and its wasm inlined at serve time (~2 MB) |
-| Launch tool | `open_document` (model-visible) | Returns the page of chunk geometry holding the focus (by `chunk_index` or offsets), staged changes, etag |
-| App tools | `read_document_bytes`, `read_document_text`, `read_document_chunks`, `detect_personal_data`, `preview_changes`, `apply_changes` (`visibility=["app"]`) | Called only by the view, through the host |
+| Launch tool | `open_document` (model-visible) | Returns the page of chunk geometry holding the focus (by `chunk_index` or offsets), and the etag |
+| App tools | `read_document_bytes`, `read_document_text`, `read_document_chunks` (`visibility=["app"]`) | Called only by the view, through the host. Detection, preview and saving a redacted copy moved to the SAR plugin's redaction viewer (ADR-044 §7); the sections below that discuss them now apply to its `sar_` tools |
 | Scopes metadata | `_meta["nextcloud-mcp/scopes"]` on each tool and the view | Lets a host proxy mint a per-call token |
 | Registration | `_app_extensions()` in `app.py` | When the semantic extra is installed; without vector sync it renders without passages |
 
@@ -223,6 +223,7 @@ still work.
 | `nextcloud-mcp/scopes` | each app/launch tool; the view (union) | Scopes a proxy should request for that call (exists today) |
 | `nextcloud-mcp/version` | the view **and** every tool bound to it | Hash of the HTML **as served**, after inlining, so a vendored-asset bump changes it. On a tool it is the version of the **bound view**, not of the tool's own schema or description. *New* |
 | `nextcloud-mcp/effect` | each app/launch tool | `read`, `copy` or `in_place` (§2). Informational for hosts. *New* |
+| `nextcloud-mcp/launch` | launch tools | Where a host may offer the tool: `{"placement", "label", "icon", "applies_to"}`. Placements `navigation`, `file_action` (`applies_to.mime_types`), `record_action` (`applies_to.doc_types`). `label` is plain text (≤ 40 characters), `icon` a Material Design Icons name. Core's `open_document` and `open_record` publish it. Added by ADR-044 §3 |
 
 **How a host checks freshness without the payload.**
 - Copying the version onto the bound tools puts it in `tools/list`, which a
@@ -619,7 +620,10 @@ Nextcloud (ADR-029, *Upstream Nextcloud apps*).
         it publishes all four read scopes, since a host mints each call's
         token from the published set and Astrolabe lists no viewer tool that
         publishes none. It checks only the scope the call's `doc_type` needs
-        (`app_tool(..., any_scope=True)`).
+        (`app_tool(..., any_scope=True)`). Deck card #2239 added
+        `collective_page` (scope `collectives.read`, `deep_link` to the
+        page's Collectives route); Astrolabe reads the `doc_type` enum to
+        decide whether a page opens here or natively.
       - SAR case review.
       - Search-results map (PCA coordinates already exist).
       - Deck board.

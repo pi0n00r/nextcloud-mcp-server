@@ -201,6 +201,7 @@ jobs:
           push: true
           build-args: |
             AI_NOTICE_PUBLICATION_GATE=1
+            PLUGINS=sar
           secrets: |
             AI_NOTICE_PRIVATE_L1_FILE=${{ secrets.AI_NOTICE_PRIVATE_L1_FILE }}
           tags: ${{ env.IMAGE_NAME }}:${{ env.PACKAGE_TAG }}

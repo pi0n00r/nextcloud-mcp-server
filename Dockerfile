@@ -9,9 +9,9 @@
 # AI-NOTICE:Scope=file
 # AI-NOTICE:Contact=https://AImends.bajaj.com/
 
-FROM docker.io/library/python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 /uv /uvx /bin/
 
 # Install dependencies
 # 1. curl (required for container healthcheck probes)
@@ -45,16 +45,24 @@ WORKDIR /src
 
 COPY pyproject.toml uv.lock README.md ./
 COPY packages/nextcloud-client/pyproject.toml packages/nextcloud-client/
+COPY plugins/example/pyproject.toml plugins/example/
+COPY plugins/sar/pyproject.toml plugins/sar/
+
+# The release image includes SAR; other plugin groups can be selected by a
+# build argument. Both syncs must see the same groups and workspace metadata.
+ARG PLUGINS=""
 
 # --no-build: ordinary third-party dependencies must arrive as wheels, so their
 # setup.py cannot execute at image-build time (docker:S8541). The Uvicorn
 # fork is the deliberate exception. Workspace packages are installed only after
 # their source is copied; Uvicorn is installed explicitly after the locked sync.
-RUN uv sync --locked --no-dev --no-install-project --no-install-workspace --no-install-package uvicorn --no-build --no-cache --extra semantic --extra postgres --extra observability
+RUN uv sync --locked --no-dev --no-install-project --no-install-workspace --no-install-package uvicorn --no-build --no-cache --extra semantic --extra postgres --extra observability \
+    $(for p in $PLUGINS; do printf -- '--group plugin-%s ' "$p"; done)
 
 COPY . .
 
 RUN uv sync --locked --no-dev --no-editable --no-install-package uvicorn --no-cache --extra semantic --extra postgres --extra observability \
+    $(for p in $PLUGINS; do printf -- '--group plugin-%s ' "$p"; done) \
     && uv pip install --python /opt/venv/bin/python --no-deps "uvicorn @ git+https://github.com/pi0n00r/uvicorn.git"
 
 # Ordinary development and CI builds remain unchanged. The immutable package

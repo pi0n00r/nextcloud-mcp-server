@@ -6,7 +6,7 @@ position markers for better visualization and understanding of search results.
 
 import logging
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 
 from httpx2 import HTTPStatusError
 from nextcloud_client import NextcloudClient
@@ -18,6 +18,8 @@ from nextcloud_mcp_server.search.access_filter import build_ownership_filter
 from nextcloud_mcp_server.utils.validation import is_valid_nextcloud_doc_id
 from nextcloud_mcp_server.vector.collective_content import (
     COLLECTIVE_ID_KEY,
+    CollectivePageDenied,
+    CollectivePagePolicyUnavailable,
     fetch_collective_page,
 )
 from nextcloud_mcp_server.vector.html_processor import html_to_markdown
@@ -29,6 +31,54 @@ from nextcloud_mcp_server.vector.placeholder import (
 from nextcloud_mcp_server.vector.qdrant_client import get_qdrant_client
 
 logger = logging.getLogger(__name__)
+
+_SCROLL_PAGE = 256
+
+
+async def indexed_chunks(
+    user_id: str,
+    owners: list[str] | None,
+    doc_id: str,
+    doc_type: str,
+    fields: list[str],
+) -> list[dict[str, Any]]:
+    """Every indexed chunk of one document visible to ``user_id``, one payload
+    (restricted to ``fields``) per chunk index, in no particular order.
+
+    ``owners`` widens the lookup to documents shared with the user, as
+    :func:`~nextcloud_mcp_server.search.access_filter.list_accessible_owners`
+    returns them; ``None`` means the user's own documents only. Empty when the
+    document is not in the index.
+    """
+    qdrant = await get_qdrant_client()
+    scroll_filter = Filter(
+        must=[
+            exclude_image_points(),
+            build_ownership_filter(user_id, owners),
+            FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+            FieldCondition(key="doc_type", match=MatchValue(value=doc_type)),
+            get_placeholder_filter(),
+        ]
+    )
+    payloads: dict[int, dict[str, Any]] = {}
+    offset = None
+    while True:
+        points, offset = await qdrant.scroll(
+            collection_name=get_settings().get_collection_name(),
+            scroll_filter=scroll_filter,
+            limit=_SCROLL_PAGE,
+            offset=offset,
+            with_payload=[*fields, "chunk_index"],
+            with_vectors=False,
+        )
+        for point in points:
+            payload = point.payload or {}
+            # One chunk per index: a shared file can be indexed under more
+            # than one owner.
+            payloads.setdefault(int(payload.get("chunk_index", 0)), payload)
+        if offset is None:
+            break
+    return list(payloads.values())
 
 
 async def _get_chunk_from_qdrant(
@@ -891,8 +941,15 @@ async def fetch_document_text(
             if collective_id is None:
                 logger.debug("No collective_id indexed for page %s", doc_id)
                 return None
-            # Same helper as the processor, so chunk offsets line up.
-            _, text = await fetch_collective_page(nc_client, collective_id, int(doc_id))
+            # Same helper as the processor, so chunk offsets line up. It applies
+            # EXCLUDED_TAGS / ALLOWED_TAGS before reading the page file.
+            try:
+                _, text = await fetch_collective_page(
+                    nc_client, collective_id, int(doc_id)
+                )
+            except (CollectivePageDenied, CollectivePagePolicyUnavailable) as e:
+                logger.info("No context for collective_page %s: %s", doc_id, e)
+                return None
             return text
         elif doc_type == "mail_message":
             # Mail message IDs are positive ASCII integers (MySQL AUTO_INCREMENT).

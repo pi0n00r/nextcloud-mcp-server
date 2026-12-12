@@ -171,6 +171,8 @@ MCP_DEPLOYMENT_MODE=single_user_basic \
   uv run nextcloud-mcp-server run --transport stdio
 ```
 
+`NEXTCLOUD_HOST` may include a subpath, such as `https://example.com/nextcloud`.
+
 ## Nextcloud Capabilities
 
 The current full single-user source profile exposes the following tool surface:

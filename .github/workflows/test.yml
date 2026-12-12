@@ -36,7 +36,7 @@ jobs:
       - name: Linting
         run: uv run --no-build --no-sync ruff check
       - name: Type check
-        run: uv run --no-build --no-sync ty check -- nextcloud_mcp_server
+        run: uv run --no-build --no-sync ty check -- nextcloud_mcp_server packages/nextcloud-client/src plugins/example/src plugins/sar/src
       # Fails if a module is imported at runtime but not declared in
       # [project.dependencies] (#1285). Config in pyproject.toml [tool.deptry].
       - name: Check for undeclared dependencies
@@ -82,6 +82,15 @@ jobs:
         # asyncio.iscoroutinefunction while its unrelated pytest plugin loads.
         # Keep application warnings fatal without importing that optional plugin.
         run: uv run --no-build --no-sync pytest -q -W error -p no:langsmith_plugin -m unit -n auto -o "addopts=-p no:asyncio"
+      # In-repo plugins (plugins/<name>, ADR-044 §6) are separate
+      # distributions, installed only with their `plugin-<name>` group, so
+      # their tests run after the core suite, with the plugins added.
+      - name: Run in-repo plugin tests
+        run: |
+          # The fork pins Uvicorn to a Git source revision. This second sync
+          # must be allowed to build it when adding the plugin groups.
+          uv sync --frozen --no-editable --group plugin-example --group plugin-sar
+          uv run --no-build --no-sync pytest -q -W error -p no:langsmith_plugin -m unit plugins/ -o "addopts=-p no:asyncio"
       # Upload on red runs too (that is when the data matters most), but not on
       # cancellation. include-hidden-files: upload-artifact skips dot-dirs such
       # as .hypothesis/ by default, which would upload nothing.
@@ -208,6 +217,7 @@ jobs:
         nextcloud_version:
           - "33"
           - "34"
+          - "35"
         mode:
           - "single-user"
           - "multi-user-basic"
@@ -215,11 +225,18 @@ jobs:
           - "keycloak"
           - "ldap"
           - "login-flow-ldap"
+          - "subpath"
+        # The subfolder (/nextcloud) lane (GH #2100) runs on one version only.
+        exclude:
+          - nextcloud_version: "33"
+            mode: "subpath"
+          - nextcloud_version: "34"
+            mode: "subpath"
         include:
           # Version-specific image pins — Renovate updates these via customManagers in renovate.json
           # Each entry is pinned to its major version (e.g., NC 33 only gets 33.x updates)
           - nextcloud_version: "33"
-            nextcloud_image: "docker.io/library/nextcloud:33.0.11@sha256:c62ca81aa5ba8db04e137f296031312cbfeb166a34311a94a730cedd7ee48906"
+            nextcloud_image: "docker.io/library/nextcloud:33.0.12@sha256:f4a0fdd931e4200a8c02b24e6840d7d3c90ea74e7072e9c9ee920b76be368484"
           # NOTE: the nc34 lanes are EXPECTED TO FAIL until Astrolabe publishes an
           # NC-34-compatible release to the app store. cbcoutinho/astrolabe#242
           # (max-version="34") is merged but not yet released, so
@@ -231,7 +248,9 @@ jobs:
           # A non-zero result means the release is live and these lanes should go
           # green on a re-run.
           - nextcloud_version: "34"
-            nextcloud_image: "docker.io/library/nextcloud:34.0.6@sha256:143c5910670b7364debbbbe99a82924d96dfe0a5fcc00c2c8639b366ffc4916c"
+            nextcloud_image: "docker.io/library/nextcloud:34.0.7@sha256:ddd37367d2ffa33a9d7d832e6006081d46a5d0f52e68f72c8c43e4ef071b0ffb"
+          - nextcloud_version: "35"
+            nextcloud_image: "docker.io/library/nextcloud:35.0.4@sha256:44580008a8e335bcaff0d0c4342e011389576b84c8593d01c1f335c158520447"
 
           # Mode-specific properties
           - mode: single-user
@@ -308,6 +327,18 @@ jobs:
             wait-port: 8004
             mcp-internal-url: "http://mcp-login-flow:8004"
             needs-playwright: true
+            extra-args: ""
+
+          # Nextcloud served from a subfolder (GH #2100): the `app` container
+          # also serves it at /nextcloud through an Apache Alias
+          # (tests/fixtures/apache-subpath.conf), and the `subpath` tests point
+          # a client there. NC 35 only (see `exclude`).
+          - mode: subpath
+            profile: single-user
+            markers: "subpath"
+            wait-port: 8000
+            mcp-internal-url: "http://mcp:8000"
+            needs-playwright: false
             extra-args: ""
 
     name: integration (${{ matrix.mode }} / nc${{ matrix.nextcloud_version }})
