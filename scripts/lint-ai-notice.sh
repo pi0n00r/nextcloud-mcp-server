@@ -34,9 +34,13 @@ fi
 # here rather than scanning the whole tree so upstream-inherited files (no
 # fork ownership) aren't penalized.
 FORK_TOUCHED=(
+    "docs/ADR-023-oauth-as-proxy.md"
+    "docs/configuration.md"
     "packages/nextcloud-client/src/nextcloud_client/webdav.py"
     "nextcloud_mcp_server/api/visualization.py"
     "nextcloud_mcp_server/auth/elicitation.py"
+    "nextcloud_mcp_server/auth/client_registry.py"
+    "nextcloud_mcp_server/auth/oauth_routes.py"
     "nextcloud_mcp_server/auth/scope_authorization.py"
     "nextcloud_mcp_server/client/base.py"
     "nextcloud_mcp_server/client/calendar.py"
@@ -102,6 +106,10 @@ FORK_TOUCHED=(
     "tests/unit/client/test_ocs.py"
     "tests/unit/client/test_share_types.py"
     "tests/unit/client/test_webdav.py"
+    "tests/unit/test_client_registry.py"
+    "tests/unit/test_cimd.py"
+    "tests/unit/test_dcr_proxy.py"
+    "tests/unit/test_oauth_proxy_resource.py"
     "tests/unit/providers/test_rerank_client.py"
     "tests/unit/client/test_webdav_write_conflicts.py"
     "tests/unit/test_app_starlette_wiring.py"

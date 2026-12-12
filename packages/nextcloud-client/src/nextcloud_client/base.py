@@ -22,6 +22,7 @@ from urllib.parse import unquote
 
 import anyio
 from httpx2 import (
+    URL,
     AsyncClient,
     HTTPError,
     HTTPStatusError,
@@ -281,6 +282,20 @@ class BaseNextcloudClient(ABC):
     def _principal_or_username(self) -> str:
         """Return the discovered DAV principal id, falling back to username."""
         return getattr(self, "_principal_id", None) or self.username
+
+    def _dav_header_uri(self, path: str) -> str:
+        """Prefix a DAV header URI with the instance's configured URL path.
+
+        httpx2 joins request URLs to ``base_url`` but leaves resource URIs in
+        ``Destination`` and tagged ``If:`` headers untouched. Sabre rejects a
+        header URI outside a subpath installation's DAV base URI. Keep the
+        prefix path-only so an internal host name is not exposed by a proxy.
+        """
+        base_url = getattr(self._client, "base_url", None)
+        prefix = ""
+        if isinstance(base_url, URL):
+            prefix = base_url.raw_path.decode("ascii").split("?", 1)[0].rstrip("/")
+        return prefix + path
 
     @staticmethod
     def _resolve_url(url: str) -> str:
