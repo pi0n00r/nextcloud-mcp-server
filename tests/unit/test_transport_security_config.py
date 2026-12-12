@@ -68,7 +68,7 @@ class TestBuildTransportSecurity:
             result = build_transport_security(settings)
 
         assert result.enable_dns_rebinding_protection is False
-        assert "have no effect" in caplog.text
+        assert "Host allowlist has no effect" in caplog.text
 
     def test_enabled_populates_canonical_allowlists(self):
         settings = Settings(
@@ -97,6 +97,26 @@ class TestBuildTransportSecurity:
     def test_enabled_with_empty_hosts_fails_at_startup(self):
         with pytest.raises(ValueError, match="MCP_ALLOWED_HOSTS"):
             build_transport_security(Settings(mcp_dns_rebinding_protection=True))
+
+    def test_enabled_rejects_wildcard_origin(self):
+        with pytest.raises(ValueError, match="origin wildcard"):
+            build_transport_security(
+                Settings(
+                    mcp_dns_rebinding_protection=True,
+                    mcp_allowed_hosts="localhost:*",
+                    cors_allow_origins="*",
+                )
+            )
+
+    def test_cors_origin_is_shared_with_sdk(self):
+        result = build_transport_security(
+            Settings(
+                mcp_dns_rebinding_protection=True,
+                mcp_allowed_hosts="localhost:*",
+                cors_allow_origins="http://localhost:6274",
+            )
+        )
+        assert result.allowed_origins == ["http://localhost:6274"]
 
     def test_deprecated_fork_allowlists_remain_compatible(self, caplog):
         settings = Settings(
@@ -127,14 +147,14 @@ class TestBuildTransportSecurity:
 
 
 class TestCorsOrigins:
-    """CORS remains permissive by default and accepts explicit allowlists."""
+    """CORS denies browser origins by default and accepts explicit allowlists."""
 
-    def test_default_remains_wildcard(self, caplog):
+    def test_default_is_empty(self, caplog):
         with caplog.at_level(logging.WARNING, logger="nextcloud_mcp_server.app"):
             origins = build_cors_origins(Settings())
 
-        assert origins == ["*"]
-        assert "allows any origin with credentials" in caplog.text
+        assert origins == []
+        assert "lets any web page" not in caplog.text
 
     def test_explicit_origins_are_parsed(self, caplog):
         settings = Settings(
@@ -145,14 +165,14 @@ class TestCorsOrigins:
             origins = build_cors_origins(settings)
 
         assert origins == ["https://one.example", "https://two.example"]
-        assert "allows any origin with credentials" not in caplog.text
+        assert "lets any web page" not in caplog.text
 
-    def test_empty_value_preserves_legacy_wildcard(self):
-        assert build_cors_origins(Settings(cors_allow_origins="")) == ["*"]
+    def test_empty_value_denies_browser_origins(self):
+        assert build_cors_origins(Settings(cors_allow_origins="")) == []
 
 
 class TestSettingsDefaults:
-    """Transport and CORS defaults preserve pre-merge behavior."""
+    """Transport Host validation remains opt-in; CORS starts closed."""
 
     def test_transport_defaults(self):
         settings = Settings()
@@ -163,8 +183,8 @@ class TestSettingsDefaults:
         assert settings.mcp_dns_rebinding_allowed_hosts == ""
         assert settings.mcp_dns_rebinding_allowed_origins == ""
 
-    def test_cors_defaults_to_wildcard(self):
-        assert Settings().cors_allow_origins == "*"
+    def test_cors_defaults_to_empty(self):
+        assert Settings().cors_allow_origins == ""
 
 
 def _guarded_app(settings: Settings):

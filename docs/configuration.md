@@ -1,3 +1,10 @@
+<!--
+AI-NOTICE:Schema-Version=0.1
+AI-NOTICE:License=AGPL-3.0-or-later
+AI-NOTICE:Project=bridgette
+AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+-->
+
 # Configuration
 
 The Nextcloud MCP server requires configuration to connect to your Nextcloud instance. Configuration is provided through environment variables, typically stored in a `.env` file.
@@ -2492,3 +2499,40 @@ Use Docker secrets for sensitive values in production (`TOKEN_ENCRYPTION_KEY`, `
 - [Troubleshooting](troubleshooting.md) - Common configuration issues
 - [ADR-021](ADR-021-configuration-consolidation.md) - Configuration consolidation architecture decision
 - [ADR-022](ADR-022-deployment-mode-consolidation.md) - Deployment mode consolidation
+
+## Transport security
+
+`/mcp` checks browser `Origin` headers on every request. Its allowlist combines
+`MCP_ALLOWED_ORIGINS` and `CORS_ALLOW_ORIGINS`. Both default to empty, so a
+browser page must be explicitly allowed; clients that send no Origin, such as
+CLI and server-side clients, are unaffected. A denied Origin receives HTTP 403.
+
+For a browser-based MCP client, set its exact Origin, for example:
+
+```bash
+CORS_ALLOW_ORIGINS=http://localhost:6274
+```
+
+A `:*` suffix accepts any port on the named scheme and host. `*` accepts every
+Origin and logs a warning, but CORS credentials are disabled for that wildcard.
+The wildcard cannot be combined with Host checking because the MCP SDK does
+not support it in its Origin allowlist.
+
+The MCP SDK's separate Host check is opt-in. Its automatic localhost-only
+check would reject legitimate Docker service or reverse-proxy names.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_DNS_REBINDING_PROTECTION` | `false` | Enable Host validation |
+| `MCP_ALLOWED_HOSTS` | empty | Comma-separated Host allowlist, required when Host validation is on |
+| `MCP_ALLOWED_ORIGINS` | empty | Browser Origins allowed for `/mcp` |
+| `CORS_ALLOW_ORIGINS` | empty | Browser Origins receiving CORS headers and allowed for `/mcp` |
+
+```bash
+MCP_DNS_REBINDING_PROTECTION=true
+MCP_ALLOWED_HOSTS=mcp.example.com,mcp.svc.cluster.local,localhost:*
+```
+
+The older `MCP_DNS_REBINDING_ALLOWED_HOSTS` and
+`MCP_DNS_REBINDING_ALLOWED_ORIGINS` names remain accepted when the corresponding
+canonical setting is empty. They log a deprecation warning.
