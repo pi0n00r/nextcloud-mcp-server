@@ -1,5 +1,16 @@
 """Unit tests for WebDAV client."""
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import xml.etree.ElementTree as ET
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
@@ -615,6 +626,16 @@ def test_webdav_path_rejects_any_parent_segment(segments, position, separator):
 
     with pytest.raises(ValueError, match=r"\.\."):
         WebDAVClient(AsyncMock(), "testuser")._webdav_path(path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("scope", ["../bob", "Documents/../../bob", "..\\bob", ".."])
+async def test_search_files_rejects_parent_segment_in_scope(scope):
+    """SEARCH scope rejects traversal before requesting another user's files."""
+    http = AsyncMock()
+    with pytest.raises(ValueError, match=r"\.\."):
+        await WebDAVClient(http, "testuser").search_files(scope=scope)
+    http.request.assert_not_called()
 
 
 @pytest.mark.unit

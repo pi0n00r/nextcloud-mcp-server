@@ -9,7 +9,7 @@
 # AI-NOTICE:Severity=high
 # AI-NOTICE:Escalation=warn
 # AI-NOTICE:Scope=file
-# AI-NOTICE:Contact=https://AImends.bajaj.com/"
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
 
 import logging
 import mimetypes
@@ -1557,6 +1557,8 @@ class WebDAVClient(BaseNextcloudClient):
         Returns:
             List of file/directory dictionaries with requested properties
         """
+        # SEARCH embeds scope in <d:href>, bypassing _webdav_path's guard.
+        _reject_path_traversal(scope)
         await self._ensure_principal_id()
         # Default properties if not specified
         if properties is None:

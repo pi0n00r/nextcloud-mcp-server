@@ -34,6 +34,7 @@ fi
 # here rather than scanning the whole tree so upstream-inherited files (no
 # fork ownership) aren't penalized.
 FORK_TOUCHED=(
+    "packages/nextcloud-client/src/nextcloud_client/webdav.py"
     "nextcloud_mcp_server/api/visualization.py"
     "nextcloud_mcp_server/auth/elicitation.py"
     "nextcloud_mcp_server/auth/scope_authorization.py"
@@ -70,6 +71,7 @@ FORK_TOUCHED=(
     "nextcloud_mcp_server/server/mail.py"
     "nextcloud_mcp_server/server/sharing.py"
     "nextcloud_mcp_server/server/semantic.py"
+    "nextcloud_mcp_server/server/tag_exclusion.py"
     "nextcloud_mcp_server/server/webdav.py"
     "nextcloud_mcp_server/server/webdav_image.py"
     "nextcloud_mcp_server/utils/image_view.py"
@@ -99,6 +101,7 @@ FORK_TOUCHED=(
     "tests/unit/client/test_dav_errors.py"
     "tests/unit/client/test_ocs.py"
     "tests/unit/client/test_share_types.py"
+    "tests/unit/client/test_webdav.py"
     "tests/unit/providers/test_rerank_client.py"
     "tests/unit/client/test_webdav_write_conflicts.py"
     "tests/unit/test_app_starlette_wiring.py"
@@ -113,11 +116,13 @@ FORK_TOUCHED=(
     "tests/unit/test_mail_view_attachment.py"
     "tests/unit/test_publication_identity.py"
     "tests/unit/test_resource_scopes.py"
+    "tests/unit/test_tag_exclusion.py"
     "tests/unit/test_plugins.py"
     "tests/unit/test_tool_call_logging.py"
     "tests/unit/test_text_edit.py"
     "tests/unit/test_unified_verifier.py"
     "tests/unit/test_webdav_edit_file.py"
+    "tests/unit/test_webdav_tools_exclusion.py"
     "tests/unit/test_webdav_view_image.py"
     "tests/unit/test_webhook_endpoint.py"
     "tests/unit/vector/test_deck_content_refresh.py"
