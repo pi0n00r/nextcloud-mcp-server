@@ -34,6 +34,7 @@ fi
 # here rather than scanning the whole tree so upstream-inherited files (no
 # fork ownership) aren't penalized.
 FORK_TOUCHED=(
+    "docker-compose.yml"
     "docs/ADR-023-oauth-as-proxy.md"
     "docs/configuration.md"
     "packages/nextcloud-client/src/nextcloud_client/webdav.py"
