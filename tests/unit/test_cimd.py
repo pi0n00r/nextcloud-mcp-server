@@ -11,6 +11,7 @@ import httpx2
 import pytest
 from hypothesis import event, example, given
 from hypothesis import strategies as st
+from starlette.datastructures import QueryParams
 
 import nextcloud_mcp_server.auth.client_registry as registry_mod
 import nextcloud_mcp_server.auth.oauth_routes as oauth_routes
@@ -340,14 +341,16 @@ async def test_slow_fetch_is_bounded_by_one_overall_deadline(monkeypatch):
 
 def _authorize_request(client_id: str, redirect_uri: str) -> MagicMock:
     request = MagicMock()
-    request.query_params = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "state": "client-state",
-        "code_challenge": "challenge",
-        "code_challenge_method": "S256",
-    }
+    request.query_params = QueryParams(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "state": "client-state",
+            "code_challenge": "challenge",
+            "code_challenge_method": "S256",
+        }
+    )
     request.app.state.oauth_context = {
         "config": {
             "discovery_url": "https://idp.example.com/.well-known/openid-configuration",
@@ -463,13 +466,19 @@ def _metadata_request(discovery_url: str | None) -> MagicMock:
 
 
 @pytest.mark.parametrize(
-    ("idp_registration", "static_clients", "advertised"),
-    [(None, "", False), ("https://idp/reg", "", True), (None, "claude-code", True)],
+    ("idp_registration", "static_clients", "enable_dcr", "advertised"),
+    [
+        (None, "", "true", False),
+        ("https://idp/reg", "", "true", True),
+        # The IdP offering DCR does not open enrollment the operator left off.
+        ("https://idp/reg", "", "false", False),
+        (None, "claude-code", "false", True),
+    ],
 )
 async def test_metadata_advertises_registration_only_when_it_can_work(
-    _config, idp_registration, static_clients, advertised
+    _config, idp_registration, static_clients, enable_dcr, advertised
 ):
-    _config(ALLOWED_MCP_CLIENTS=static_clients)
+    _config(ALLOWED_MCP_CLIENTS=static_clients, ENABLE_DCR=enable_dcr)
     discovery = {"registration_endpoint": idp_registration}
     with patch(
         "nextcloud_mcp_server.auth.oauth_routes.get_oidc_discovery",
@@ -487,7 +496,7 @@ async def test_metadata_advertises_registration_only_when_it_can_work(
 
 async def test_metadata_fails_open_when_discovery_is_unavailable(_config):
     """A discovery outage must not strip DCR from a deployment that has it."""
-    _config(ALLOWED_MCP_CLIENTS="")
+    _config(ALLOWED_MCP_CLIENTS="", ENABLE_DCR="true")
     with patch(
         "nextcloud_mcp_server.auth.oauth_routes.get_oidc_discovery",
         new=AsyncMock(side_effect=httpx2.ConnectError("idp unreachable")),

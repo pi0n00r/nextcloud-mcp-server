@@ -121,7 +121,7 @@ from nextcloud_mcp_server.config_validators import (
 from nextcloud_mcp_server.errors import NextcloudMCPServer
 from nextcloud_mcp_server.features import semantic_installed
 from nextcloud_mcp_server.http import nextcloud_client_from_env, nextcloud_httpx_client
-from nextcloud_mcp_server.models.auth import ALL_SUPPORTED_SCOPES
+from nextcloud_mcp_server.models.auth import CORE_SCOPES
 from nextcloud_mcp_server.observability import (
     ObservabilityMiddleware,
     setup_metrics,
@@ -135,9 +135,11 @@ from nextcloud_mcp_server.observability.metrics import (
 )
 from nextcloud_mcp_server.observability.readiness import ReadinessCache
 from nextcloud_mcp_server.plugins import (
+    check_plugins,
     load_plugins,
     plugin_routes,
     register_plugin_tools,
+    register_plugin_views,
 )
 from nextcloud_mcp_server.retry import retry_on_transient
 from nextcloud_mcp_server.server import (
@@ -152,8 +154,8 @@ from nextcloud_mcp_server.server.tag_exclusion import log_allowlist_mode
 from nextcloud_mcp_server.utils.parsing import split_csv
 
 # The vector/semantic-search stack (vector/, search/, document_processors/,
-# admin/payload_backfill, api/{visualization,vector_sync,sar}, server/{semantic,
-# sar}) is NEVER imported at module level here. It pulls in optional heavy
+# admin/payload_backfill, api/{visualization,vector_sync}, server/semantic)
+# is NEVER imported at module level here. It pulls in optional heavy
 # dependencies (qdrant-client, fastembed, pymupdf, provider SDKs), and the core
 # server must start without them. Each use imports it inside the branch that is
 # already gated on VECTOR_SYNC_ENABLED / a plugin being available, or via _lazy_endpoint
@@ -244,23 +246,21 @@ def build_dcr_scopes(
     required for every tool call, an omission here makes those tools
     permanently uncallable.
 
-    Derived from ALL_SUPPORTED_SCOPES rather than hand-maintained: the two were
+    Derived from CORE_SCOPES rather than hand-maintained: the two were
     a duplicated pair that silently drifted, leaving mail.send (and every mail
     scope) ungrantable in OAuth mode despite being in use. semantic.read is
     subtracted and re-added conditionally so it is advertised only when
     semantic search is enabled — subtracting is what keeps it from being
-    emitted twice now that it is a member of the vocabulary. Each plugin's
-    scopes are handled the same way: ``plugin_scopes`` holds one
-    ``(scopes, available)`` pair per installed plugin, and a plugin's scopes are
-    advertised only while it is available.
+    emitted twice now that it is a member of the vocabulary. Plugin scopes are
+    not in CORE_SCOPES (``load_plugins`` keeps them disjoint): ``plugin_scopes``
+    holds one ``(scopes, available)`` pair per installed plugin, and a plugin's
+    scopes are advertised only while it is available.
     """
-    per_plugin = list(plugin_scopes)
-    withheld = frozenset().union(*(s for s, _ in per_plugin))
     scopes = ["openid", "profile", "email"]
-    scopes += sorted(ALL_SUPPORTED_SCOPES - {"semantic.read"} - withheld)
+    scopes += sorted(CORE_SCOPES - {"semantic.read"})
     if vector_sync_enabled:
         scopes.append("semantic.read")
-    for plugin_scope_set, available in per_plugin:
+    for plugin_scope_set, available in plugin_scopes:
         if available:
             scopes += sorted(plugin_scope_set)
     if offline_access_enabled:
@@ -2076,24 +2076,16 @@ def _lazy_endpoint(module: str, name: str) -> Callable[[Request], Awaitable[Resp
 
 
 def _app_extensions(settings: Settings) -> list[Apps]:
-    """MCP App views (ADR-043); each view decides whether this deployment gets it."""
-    from nextcloud_mcp_server.apps import build_apps  # noqa: PLC0415
+    """MCP App views (ADR-043): core's, then each available plugin's (ADR-044
+    §2), all registered before the extension is built. Each view decides
+    whether this deployment gets it."""
+    from nextcloud_mcp_server.apps import (  # noqa: PLC0415
+        build_apps,
+        register_core_views,
+    )
 
-    # Importing a view module registers its view and tools. Both views need the
-    # semantic extra installed (the document viewer: pymupdf and the NER gateway
-    # client; the record viewer: the chunk-context fetchers), but not vector
-    # sync enabled: without the index they render without passages.
-    for view in ("document_viewer", "record_viewer"):
-        try:
-            importlib.import_module(f"nextcloud_mcp_server.apps.{view}.tools")
-        except ModuleNotFoundError as e:
-            name = e.name or ""
-            if name == "nextcloud_mcp_server" or name.startswith(
-                "nextcloud_mcp_server."
-            ):
-                raise  # our own module missing: a bug, not a missing extra
-            logger.info("%s not offered: %s is not installed", view, e.name)
-
+    register_core_views()
+    register_plugin_views(settings)
     apps = build_apps(settings)
     return [apps] if apps.resources() else []
 
@@ -2117,10 +2109,10 @@ def get_app(transport: str = "streamable-http", enabled_apps: list[str] | None =
 
     logger.info("✅ Configuration validated successfully for %s mode", mode.value)
 
-    # Load plugins now so a broken one fails startup, not every later call
-    # (e.g. /api/v1/status) -- load_plugins() caches only a success.
-    for plugin in load_plugins():
-        logger.info("Plugin installed: %s", plugin.name)
+    # Load plugins and check their settings now, so a broken or misconfigured
+    # one fails startup, not every later call (e.g. /api/v1/status) --
+    # load_plugins() caches only a success.
+    check_plugins(settings)
     logger.debug("Mode details:\\n%s", get_mode_summary(mode))
 
     # Derive helper variables for backward compatibility with existing code.
@@ -2419,8 +2411,6 @@ def get_app(transport: str = "streamable-http", enabled_apps: list[str] | None =
     else:
         logger.info("Skipping semantic search tools (VECTOR_SYNC_ENABLED not set)")
 
-    register_plugin_tools(mcp, settings)
-
     # Register OAuth provisioning tools (only when offline access is enabled)
     enable_offline_access_for_tools = settings.enable_offline_access
     if oauth_enabled and enable_offline_access_for_tools:
@@ -2435,6 +2425,9 @@ def get_app(transport: str = "streamable-http", enabled_apps: list[str] | None =
     if settings.enable_login_flow:
         logger.info("Registering Login Flow v2 auth tools")
         register_auth_tools(mcp)
+
+    # Plugins last, so their names are checked against every core tool.
+    register_plugin_tools(mcp, settings)
 
     # Operator-disabled tools go after the last registration (MCP App tools
     # arrived with the constructor's extensions) and before the scope filter

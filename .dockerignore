@@ -30,3 +30,7 @@
 !docker/
 !docker/docling/
 !docker/docling/docling-serve-dual-stack.patch
+!plugins/*/pyproject.toml
+!plugins/*/README.md
+!plugins/*/src/**/*.py
+!plugins/*/src/**/*.html

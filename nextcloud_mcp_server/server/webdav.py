@@ -1611,7 +1611,8 @@ def configure_webdav_tools(mcp: MCPServer):
         """Delete a file or directory in NextCloud.
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and the
-        target path (or an ancestor folder) carries an excluded system tag.
+        target path, an ancestor folder or anything inside it carries an
+        excluded system tag.
 
         Args:
             path: Full path of the file or directory to delete
@@ -1624,6 +1625,7 @@ def configure_webdav_tools(mcp: MCPServer):
         # Block deletion of excluded files/directories.
         policy = await _access_policy(client)
         policy.check(path)
+        policy.check_contents(path)
 
         return await client.webdav.delete_resource(path)
 
@@ -1647,7 +1649,8 @@ def configure_webdav_tools(mcp: MCPServer):
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and either
         the source or destination path (or one of their ancestor folders)
-        carries an excluded system tag.
+        carries an excluded system tag, or either has an excluded entry
+        anywhere inside it.
 
         Args:
             source_path: Full path of the file or directory to move
@@ -1683,6 +1686,9 @@ def configure_webdav_tools(mcp: MCPServer):
             )
         policy.check(source_path)
         policy.check(destination_path)
+        policy.check_contents(source_path)
+        # An overwrite replaces the destination, deleting what is inside it.
+        policy.check_contents(destination_path)
 
         result = await client.webdav.move_resource(
             source_path,
@@ -1720,7 +1726,8 @@ def configure_webdav_tools(mcp: MCPServer):
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and either
         the source or destination path (or one of their ancestor folders)
-        carries an excluded system tag.
+        carries an excluded system tag, or either has an excluded entry
+        anywhere inside it.
 
         Args:
             source_path: Full path of the file or directory to copy
@@ -1756,6 +1763,9 @@ def configure_webdav_tools(mcp: MCPServer):
             )
         policy.check(source_path)
         policy.check(destination_path)
+        policy.check_contents(source_path)
+        # An overwrite replaces the destination, deleting what is inside it.
+        policy.check_contents(destination_path)
 
         result = await client.webdav.copy_resource(
             source_path,

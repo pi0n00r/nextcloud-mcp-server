@@ -29,7 +29,11 @@ from qdrant_client.models import (
     Record,
 )
 
-from nextcloud_mcp_server.capabilities import allowed_doc_types, is_doc_type_allowed
+from nextcloud_mcp_server.capabilities import (
+    allowed_doc_types,
+    is_doc_type_allowed,
+    source_doc_types,
+)
 from nextcloud_mcp_server.config import Settings, get_settings
 from nextcloud_mcp_server.observability.metrics import (
     record_vector_sync_deletions_suppressed,
@@ -63,8 +67,19 @@ from nextcloud_mcp_server.vector.scan_snapshot import (
 if TYPE_CHECKING:
     from nextcloud_mcp_server.search.algorithms import NextcloudClientProtocol
 
-from nextcloud_mcp_server.vector.collective_content import COLLECTIVE_ID_KEY
+from nextcloud_mcp_server.models.collectives import (
+    CollectiveTagNames,
+    CollectiveTagsUnavailable,
+    page_record_path,
+    page_tag_ids,
+)
+from nextcloud_mcp_server.vector.collective_content import (
+    COLLECTIVE_ID_KEY,
+    CollectivePagePolicyUnavailable,
+    collective_page_policy,
+)
 from nextcloud_mcp_server.vector.document_path_store import DocumentPathStore
+from nextcloud_mcp_server.vector.eviction import evict_document_for_all_readers
 from nextcloud_mcp_server.vector.sharing_state import (
     ACL_PRINCIPALS_KEY,
     VERSION_CLAIMED,
@@ -807,6 +822,84 @@ def _should_scan(
     return _app_enabled(app_id, enabled_apps) and is_doc_type_allowed(doc_type, allowed)
 
 
+# Per-process record of (user_id, doc_type) whose consent skip has already been
+# logged, so a standing consent exclusion is reported once at info level rather
+# than on every scan tick. Cleared for a type once it is allowed again (see
+# _reset_consent_skip_logs), so a later exclusion is logged afresh. Bounded and
+# insertion-ordered like _consent_backstop_done.
+_consent_skip_logged: dict[tuple[str, str], None] = {}
+_CONSENT_SKIP_LOGGED_MAX = 50_000
+
+
+def _mark_consent_skip_logged(key: tuple[str, str]) -> bool:
+    """Record a one-shot consent-skip marker; True if this is the first time."""
+    if key in _consent_skip_logged:
+        return False
+    if len(_consent_skip_logged) >= _CONSENT_SKIP_LOGGED_MAX:
+        overage = len(_consent_skip_logged) - _CONSENT_SKIP_LOGGED_MAX // 2
+        for stale_key in list(_consent_skip_logged)[:overage]:
+            del _consent_skip_logged[stale_key]
+    _consent_skip_logged[key] = None
+    return True
+
+
+def _reset_consent_skip_logs(user_id: str, allowed: frozenset[str] | None) -> None:
+    """Forget the consent-skip markers of every type ``allowed`` now permits."""
+    for doc_type in INDEXED_DOC_TYPES:
+        if is_doc_type_allowed(doc_type, allowed):
+            _consent_skip_logged.pop((user_id, doc_type), None)
+
+
+async def _log_scan_skip(
+    *,
+    app_id: str,
+    doc_type: str,
+    enabled_apps: set[str] | None,
+    allowed: frozenset[str] | None,
+    nc_client: NextcloudClient,
+    user_id: str,
+    scan_id: int,
+) -> None:
+    """Log why ``doc_type`` was not scanned, naming the gate that closed.
+
+    An app the user does not have is routine and stays at debug level. A type
+    missing from Astrolabe's consent allow-set is logged once per
+    (user, doc type) at info level, because it silently empties both indexing
+    and search for that type. When no entry of the capability's ``sources``
+    carries the type, the Astrolabe in use predates it (or the app is not
+    installed there), which the message says so an operator can tell it apart
+    from a source the admin or user switched off.
+    """
+    if not _app_enabled(app_id, enabled_apps):
+        logger.debug(
+            "[SCAN-%s] %s app not enabled for %s; skipping %s",
+            scan_id,
+            app_id,
+            user_id,
+            doc_type,
+        )
+        return
+    if not _mark_consent_skip_logged((user_id, doc_type)):
+        return
+    known = await source_doc_types(nc_client, user_id)
+    if known is not None and doc_type not in known:
+        reason = (
+            "no Astrolabe source carries this doc type (Astrolabe predates "
+            "it, or its app is not installed there)"
+        )
+    else:
+        reason = "the source is disabled by the admin or by the user"
+    logger.info(
+        "[SCAN-%s] %s excluded by the Astrolabe consent allow-set for %s; "
+        "skipping %s: %s",
+        scan_id,
+        doc_type,
+        user_id,
+        app_id,
+        reason,
+    )
+
+
 # Text doc types whose deletion-tracking lives *inside* their scan_* function,
 # so skipping that function (when admin-disabled) leaves indexed points with no
 # grace-period backstop. Derived from INDEXED_DOC_TYPES so a newly-indexed type
@@ -1065,6 +1158,7 @@ async def scan_user_documents(
         # halts (or worse, mass-deletes) indexing. This is independent of
         # ``enabled_apps``, which reflects only what the user has installed.
         allowed = await allowed_doc_types(nc_client, user_id)
+        _reset_consent_skip_logs(user_id, allowed)
 
         # Notes (isolated so an uninstalled or disabled Notes app — whose API
         # returns 404 — cannot abort scanning of the other apps; this mirrors the
@@ -1109,10 +1203,14 @@ async def scan_user_documents(
             except Exception as e:
                 logger.warning("Failed to scan notes for %s: %s", user_id, e)
         else:
-            logger.debug(
-                "[SCAN-%s] Notes app not enabled for %s; skipping notes",
-                scan_id,
-                user_id,
+            await _log_scan_skip(
+                app_id="notes",
+                doc_type="note",
+                enabled_apps=enabled_apps,
+                allowed=allowed,
+                nc_client=nc_client,
+                user_id=user_id,
+                scan_id=scan_id,
             )
 
         if initial_sync:
@@ -1612,10 +1710,14 @@ async def scan_user_documents(
             except Exception as e:
                 logger.warning("Failed to scan news items for %s: %s", user_id, e)
         else:
-            logger.debug(
-                "[SCAN-%s] News app not enabled for %s; skipping news items",
-                scan_id,
-                user_id,
+            await _log_scan_skip(
+                app_id="news",
+                doc_type="news_item",
+                enabled_apps=enabled_apps,
+                allowed=allowed,
+                nc_client=nc_client,
+                user_id=user_id,
+                scan_id=scan_id,
             )
 
         # Scan Deck cards
@@ -1633,10 +1735,14 @@ async def scan_user_documents(
             except Exception as e:
                 logger.warning("Failed to scan deck cards for %s: %s", user_id, e)
         else:
-            logger.debug(
-                "[SCAN-%s] Deck app not enabled for %s; skipping deck cards",
-                scan_id,
-                user_id,
+            await _log_scan_skip(
+                app_id="deck",
+                doc_type="deck_card",
+                enabled_apps=enabled_apps,
+                allowed=allowed,
+                nc_client=nc_client,
+                user_id=user_id,
+                scan_id=scan_id,
             )
 
         # Scan Collectives pages
@@ -1659,10 +1765,14 @@ async def scan_user_documents(
                     exc_info=True,
                 )
         else:
-            logger.debug(
-                "[SCAN-%s] Collectives app not enabled for %s; skipping pages",
-                scan_id,
-                user_id,
+            await _log_scan_skip(
+                app_id="collectives",
+                doc_type="collective_page",
+                enabled_apps=enabled_apps,
+                allowed=allowed,
+                nc_client=nc_client,
+                user_id=user_id,
+                scan_id=scan_id,
             )
 
         # Scan Mail messages (newest per mailbox)
@@ -1680,10 +1790,14 @@ async def scan_user_documents(
             except Exception as e:
                 logger.warning("Failed to scan mail messages for %s: %s", user_id, e)
         else:
-            logger.debug(
-                "[SCAN-%s] Mail app not enabled for %s; skipping mail messages",
-                scan_id,
-                user_id,
+            await _log_scan_skip(
+                app_id="mail",
+                doc_type="mail_message",
+                enabled_apps=enabled_apps,
+                allowed=allowed,
+                nc_client=nc_client,
+                user_id=user_id,
+                scan_id=scan_id,
             )
 
         if queued > 0:
@@ -2059,11 +2173,33 @@ async def scan_collective_pages(
     The scanner has no page text without fetching the file, so a page is
     re-queued whenever its ``timestamp`` moves; there is no unchanged-text skip.
 
+    ``EXCLUDED_TAGS`` / ``ALLOWED_TAGS`` apply to each page, as
+    :func:`_filter_by_file_access` applies them to tagged files, resolved once
+    per scan: the system tags on the page's file and its folders, and its
+    Collectives tags (each collective's tag list fetched at most once). A
+    denied page is not queued and its shared points are evicted for every
+    reader, and with the policy set a page without a file path is not queued.
+    Unlike the file scan, the policy fails closed as a whole: if it, or a
+    collective's tag list, cannot be resolved, no page is queued and no
+    deletion is reconciled.
+
+    Raises:
+        AllowlistUnavailable: If the tag policy or a collective's tag list
+            could not be resolved.
+
     Returns:
         Number of pages queued for processing
     """
     settings = get_settings()
     queued = 0
+
+    try:
+        policy = await collective_page_policy(nc_client)
+    except CollectivePagePolicyUnavailable as e:
+        raise AllowlistUnavailable(
+            "EXCLUDED_TAGS / ALLOWED_TAGS lookup failed; indexing no "
+            "Collectives pages this pass"
+        ) from e
 
     indexed_page_ids: set[str] = set()
     if not initial_sync:
@@ -2078,12 +2214,14 @@ async def scan_collective_pages(
 
     collectives = await nc_client.collectives.get_collectives()
     page_count = 0
+    denied = 0
     nextcloud_page_ids: set[str] = set()
     # A collective whose pages could not be listed hides them from this scan.
     # Running deletion tracking anyway would start the grace period for every
     # one of them on a transient error, so it is skipped for the whole scan.
     listing_complete = True
 
+    listings: list[tuple[int, list[dict]]] = []
     for collective in collectives:
         collective_id = collective["id"]
         try:
@@ -2099,12 +2237,59 @@ async def scan_collective_pages(
                 exc_info=True,
             )
             continue
+        listings.append(
+            (collective_id, [p for p in pages if not p.get("trashTimestamp")])
+        )
 
+    # The Collectives tag names of every page, resolved before anything is
+    # queued: a tag list that cannot be fetched stops the scan as a whole.
+    page_tag_names: dict[str, list[str]] = {}
+    if policy is not None:
+        tag_names = CollectiveTagNames(nc_client)
+        try:
+            for collective_id, pages in listings:
+                for page in pages:
+                    page_tag_names[str(page["id"])] = await tag_names.names(
+                        collective_id, page_tag_ids(page)
+                    )
+        except CollectiveTagsUnavailable as e:
+            raise AllowlistUnavailable(
+                "Collectives tags could not be listed while EXCLUDED_TAGS / "
+                "ALLOWED_TAGS are set; indexing no Collectives pages this pass"
+            ) from e
+
+    for collective_id, pages in listings:
         for page in pages:
-            if page.get("trashTimestamp"):
-                continue
             page_count += 1
             doc_id = str(page["id"])
+            if policy is not None:
+                path = page_record_path(page)
+                if path is not None and not policy.permits_page(
+                    path, page_tag_names.get(doc_id, [])
+                ):
+                    # Left out of nextcloud_page_ids: if the eviction below
+                    # fails, the deletion reconcile is the backstop.
+                    denied += 1
+                    if initial_sync or doc_id in indexed_page_ids:
+                        try:
+                            await evict_document_for_all_readers(
+                                doc_id, "collective_page"
+                            )
+                        except Exception as e:
+                            logger.warning(
+                                "[SCAN-%s] Could not evict denied Collectives "
+                                "page %s: %s",
+                                scan_id,
+                                doc_id,
+                                e,
+                                exc_info=True,
+                            )
+                    continue
+                if path is None:
+                    # Cannot be checked: not indexed, and not evicted either.
+                    nextcloud_page_ids.add(doc_id)
+                    denied += 1
+                    continue
             nextcloud_page_ids.add(doc_id)
             modified_at = int(page.get("timestamp") or 0)
 
@@ -2142,6 +2327,13 @@ async def scan_collective_pages(
         user_id,
     )
     record_vector_sync_scan(page_count)
+    if denied:
+        logger.info(
+            "[SCAN-%s] Skipped %d Collectives page(s) denied by EXCLUDED_TAGS / "
+            "ALLOWED_TAGS (system or Collectives tags) or without a file path",
+            scan_id,
+            denied,
+        )
 
     if initial_sync or not listing_complete:
         return queued
