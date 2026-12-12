@@ -335,6 +335,8 @@ jobs:
           TOKEN_ENCRYPTION_KEY: ${{ env.TOKEN_ENCRYPTION_KEY }}
           LOGIN_FLOW_OIDC_CLIENT_ID: ${{ env.LOGIN_FLOW_OIDC_CLIENT_ID }}
           LOGIN_FLOW_OIDC_CLIENT_SECRET: ${{ env.LOGIN_FLOW_OIDC_CLIENT_SECRET }}
+          # The isolated login-flow proxy-registration test needs DCR enabled.
+          ENABLE_DCR: "true"
 
       - name: Set up the uv environment
         uses: ./.github/actions/uv-env

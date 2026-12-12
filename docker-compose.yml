@@ -481,8 +481,8 @@ services:
       # Login Flow v2 (ADR-022) — the deployment mode is the single switch;
       # the browser-based app-password layer is derived automatically.
       - MCP_DEPLOYMENT_MODE=login_flow
-      # The isolated proxy-registration test deliberately uses downstream DCR.
-      - ENABLE_DCR=true
+      # Downstream client registration stays opt-in outside the CI fixture.
+      - ENABLE_DCR=${ENABLE_DCR:-false}
 
       # The MCP server's own OIDC client. With LOGIN_FLOW_OIDC_CLIENT_ID/_SECRET
       # set (CI generates them) it is a STATIC client, created by
