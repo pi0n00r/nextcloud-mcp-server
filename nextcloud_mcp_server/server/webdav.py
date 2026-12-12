@@ -64,6 +64,7 @@ from nextcloud_mcp_server.models.webdav import (
 from nextcloud_mcp_server.observability.metrics import instrument_tool
 from nextcloud_mcp_server.server.tag_exclusion import (
     get_excluded_file_paths,
+    has_excluded_descendant,
     is_path_excluded,
 )
 from nextcloud_mcp_server.server.webdav_image import configure_webdav_image_tools
@@ -1238,7 +1239,7 @@ def configure_webdav_tools(mcp: MCPServer):
         """Delete a file or directory in NextCloud.
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and the
-        target path (or an ancestor folder) carries an excluded system tag.
+        target path, an ancestor, or anything inside it carries an excluded tag.
 
         Args:
             path: Full path of the file or directory to delete
@@ -1252,6 +1253,8 @@ def configure_webdav_tools(mcp: MCPServer):
         excluded = await get_excluded_file_paths(client.webdav)
         if is_path_excluded(path, excluded):
             raise ToolError(f"Access denied: {path!r} is tagged with an excluded tag")
+        if has_excluded_descendant(path, excluded):
+            raise ToolError(f"Access denied: {path!r} contains an excluded path")
 
         return await client.webdav.delete_resource(path)
 
@@ -1275,7 +1278,7 @@ def configure_webdav_tools(mcp: MCPServer):
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and either
         the source or destination path (or one of their ancestor folders)
-        carries an excluded system tag.
+        carries an excluded system tag, or either tree contains one.
 
         Args:
             source_path: Full path of the file or directory to move
@@ -1308,6 +1311,14 @@ def configure_webdav_tools(mcp: MCPServer):
             raise ToolError(
                 f"Access denied: destination {destination_path!r} is or is "
                 "inside a path tagged with an excluded tag"
+            )
+        if has_excluded_descendant(source_path, excluded):
+            raise ToolError(
+                f"Access denied: source {source_path!r} contains an excluded path"
+            )
+        if has_excluded_descendant(destination_path, excluded):
+            raise ToolError(
+                f"Access denied: destination {destination_path!r} contains an excluded path"
             )
 
         result = await client.webdav.move_resource(
@@ -1346,7 +1357,7 @@ def configure_webdav_tools(mcp: MCPServer):
 
         Raises ``ToolError`` when ``EXCLUDED_TAGS`` is configured and either
         the source or destination path (or one of their ancestor folders)
-        carries an excluded system tag.
+        carries an excluded system tag, or either tree contains one.
 
         Args:
             source_path: Full path of the file or directory to copy
@@ -1379,6 +1390,14 @@ def configure_webdav_tools(mcp: MCPServer):
             raise ToolError(
                 f"Access denied: destination {destination_path!r} is or is "
                 "inside a path tagged with an excluded tag"
+            )
+        if has_excluded_descendant(source_path, excluded):
+            raise ToolError(
+                f"Access denied: source {source_path!r} contains an excluded path"
+            )
+        if has_excluded_descendant(destination_path, excluded):
+            raise ToolError(
+                f"Access denied: destination {destination_path!r} contains an excluded path"
             )
 
         result = await client.webdav.copy_resource(

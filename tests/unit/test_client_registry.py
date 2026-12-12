@@ -1,5 +1,16 @@
 """Unit tests for ClientRegistry ALLOWED_MCP_CLIENTS parsing and validation."""
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 
 import pytest
@@ -332,3 +343,30 @@ def test_validate_redirect_uri_valid_port_accepted(monkeypatch):
     )
     assert valid is True
     assert err is None
+
+
+@pytest.mark.parametrize("allow_dcr", [True, False])
+def test_unknown_client_is_rejected_even_when_registration_is_enabled(
+    monkeypatch, allow_dcr
+):
+    monkeypatch.delenv("ALLOWED_MCP_CLIENTS", raising=False)
+    registry = registry_mod.ClientRegistry(allow_dynamic_registration=allow_dcr)
+    valid, error = registry.validate_client(
+        "unregistered", redirect_uri="https://other.example/callback"
+    )
+    assert valid is False
+    assert "Unknown client_id" in error
+
+
+def test_registered_dynamic_client_is_limited_to_registered_redirect():
+    registry = registry_mod.ClientRegistry(allow_dynamic_registration=True)
+    registry.register_proxy_client(
+        "registered", redirect_uris=["https://app.example/callback"]
+    )
+    assert registry.validate_client(
+        "registered", redirect_uri="https://app.example/callback"
+    ) == (True, None)
+    valid, _ = registry.validate_client(
+        "registered", redirect_uri="https://other.example/callback"
+    )
+    assert valid is False

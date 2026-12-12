@@ -9,7 +9,7 @@
 # AI-NOTICE:Severity=high
 # AI-NOTICE:Escalation=warn
 # AI-NOTICE:Scope=file
-# AI-NOTICE:Contact=https://AImends.bajaj.com/"
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
 
 import logging
 import mimetypes
@@ -322,7 +322,8 @@ def _destination_precondition_header(
       ``$node->getETag() == $token['etag']`` and Nextcloud's ``Node::getETag()``
       returns a quoted value;
     * the URI is resolved with ``calculateUri()``, so it must be the same
-      percent-encoded absolute DAV path used in ``Destination``.
+      percent-encoded absolute DAV path used in ``Destination``, including
+      the instance's ``base_url`` subpath.
     """
     return {
         "If": _tagged_destination_if_header(
@@ -1402,15 +1403,14 @@ class WebDAVClient(BaseNextcloudClient):
 
         _validate_destination_precondition(if_destination_match, overwrite)
 
+        destination_uri = self._dav_header_uri(destination_webdav_path)
         headers = {
-            "Destination": destination_webdav_path,
+            "Destination": destination_uri,
             "Overwrite": "T" if overwrite else "F",
         }
         if if_destination_match is not None:
             headers.update(
-                _destination_precondition_header(
-                    destination_webdav_path, if_destination_match
-                )
+                _destination_precondition_header(destination_uri, if_destination_match)
             )
 
         try:
@@ -1557,6 +1557,8 @@ class WebDAVClient(BaseNextcloudClient):
         Returns:
             List of file/directory dictionaries with requested properties
         """
+        # SEARCH embeds scope in <d:href>, bypassing _webdav_path's guard.
+        _reject_path_traversal(scope)
         await self._ensure_principal_id()
         # Default properties if not specified
         if properties is None:
@@ -3030,7 +3032,7 @@ class WebDAVClient(BaseNextcloudClient):
             "MOVE",
             source,
             headers={
-                "Destination": self._resolve_url(destination),
+                "Destination": self._dav_header_uri(destination),
             },
         )
         return {"restored": entry_id}
@@ -3100,7 +3102,7 @@ class WebDAVClient(BaseNextcloudClient):
             "MOVE",
             source,
             headers={
-                "Destination": self._resolve_url(destination),
+                "Destination": self._dav_header_uri(destination),
             },
         )
         return {"path": path, "restored_version": version_id}

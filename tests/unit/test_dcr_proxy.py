@@ -1,5 +1,16 @@
 """Unit tests for DCR proxy: static client short-circuit and registration_not_supported."""
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -231,6 +242,7 @@ async def test_static_client_match_different_port_returns_same_client_id(monkeyp
 async def test_no_static_client_falls_through_to_idp_proxy(monkeypatch):
     """When no static client matches the redirect URI, the IdP proxy path is taken."""
     monkeypatch.delenv("ALLOWED_MCP_CLIENTS", raising=False)
+    monkeypatch.setenv("ENABLE_DCR", "true")
     from nextcloud_mcp_server.config import _reload_config
 
     _reload_config()
@@ -256,5 +268,27 @@ async def test_no_static_client_falls_through_to_idp_proxy(monkeypatch):
         response = await oauth_register_proxy(request)
 
     mock_discovery.assert_called_once()
+    assert response.status_code == 400
+    assert json.loads(response.body)["error"] == "registration_not_supported"
+
+
+async def test_disabled_dcr_does_not_forward_to_idp(monkeypatch):
+    monkeypatch.setenv("ENABLE_DCR", "false")
+    monkeypatch.delenv("ALLOWED_MCP_CLIENTS", raising=False)
+    from nextcloud_mcp_server.config import _reload_config
+
+    _reload_config()
+    request = _make_request(
+        body=_DCR_BODY,
+        oauth_config={
+            "discovery_url": "https://idp.example.com/.well-known/openid-configuration"
+        },
+    )
+    with patch(
+        "nextcloud_mcp_server.auth.oauth_routes.get_oidc_discovery",
+        new_callable=AsyncMock,
+    ) as discovery:
+        response = await oauth_register_proxy(request)
+    discovery.assert_not_called()
     assert response.status_code == 400
     assert json.loads(response.body)["error"] == "registration_not_supported"

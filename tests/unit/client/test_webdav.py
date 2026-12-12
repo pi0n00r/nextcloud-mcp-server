@@ -1,5 +1,16 @@
 """Unit tests for WebDAV client."""
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import xml.etree.ElementTree as ET
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
@@ -9,6 +20,7 @@ import pytest
 from httpx2 import HTTPStatusError, Request, Response
 from hypothesis import example, given
 from hypothesis import strategies as st
+from nextcloud_client import nextcloud_httpx_client
 from nextcloud_client.webdav import (
     WebDAVClient,
     like_predicate,
@@ -618,6 +630,16 @@ def test_webdav_path_rejects_any_parent_segment(segments, position, separator):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("scope", ["../bob", "Documents/../../bob", "..\\bob", ".."])
+async def test_search_files_rejects_parent_segment_in_scope(scope):
+    """SEARCH scope rejects traversal before requesting another user's files."""
+    http = AsyncMock()
+    with pytest.raises(ValueError, match=r"\.\."):
+        await WebDAVClient(http, "testuser").search_files(scope=scope)
+    http.request.assert_not_called()
+
+
+@pytest.mark.unit
 async def test_read_file_encodes_special_chars(mocker):
     """read_file must percent-encode '#', commas, and spaces in the path (card 309).
 
@@ -1155,6 +1177,51 @@ async def test_move_copy_encode_destination_header(
     header = call.kwargs["headers"]["Destination"]
     header.encode("ascii")  # headers are ASCII-only; unencoded paths raise here
     assert header.endswith(expected_suffix)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("method", ["move_resource", "copy_resource"])
+async def test_move_copy_headers_include_nextcloud_subpath(method):
+    """DAV resource headers must match the request URI below a subpath install."""
+    requests: list[httpx2.Request] = []
+
+    def record(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, headers={"etag": '"new-etag"'})
+
+    async with nextcloud_httpx_client(
+        base_url="https://nc.example.com/cloud",
+        transport=httpx2.MockTransport(record),
+    ) as http:
+        client = WebDAVClient(http, "testuser")
+        client._principal_discovered = True
+        await getattr(client, method)(
+            "a/old.txt", "b/new #1.txt", overwrite=True, if_destination_match="e1"
+        )
+
+    (request,) = requests
+    destination = "/cloud/remote.php/dav/files/testuser/b/new%20%231.txt"
+    assert request.url.raw_path.decode().startswith("/cloud/remote.php/dav/files/")
+    assert request.headers["Destination"] == destination
+    assert request.headers["If"] == f'<{destination}> (["e1"])'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("base_url", "expected"),
+    [
+        ("https://nc.example.com", "/remote.php/dav/x"),
+        ("https://nc.example.com/cloud", "/cloud/remote.php/dav/x"),
+        ("https://nc.example.com/my%20cloud", "/my%20cloud/remote.php/dav/x"),
+    ],
+)
+async def test_dav_header_uri_matches_base_url_path(base_url, expected):
+    async with nextcloud_httpx_client(
+        base_url=base_url,
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(500)),
+    ) as http:
+        client = WebDAVClient(http, "testuser")
+        assert client._dav_header_uri("/remote.php/dav/x") == expected
 
 
 @pytest.mark.unit

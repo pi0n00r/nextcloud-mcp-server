@@ -6,6 +6,17 @@ is handled by the autouse ``_reload_dynaconf_after_test`` fixture in
 ``tests/unit/conftest.py``, which reloads dynaconf after every test.
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 import os
 from unittest.mock import AsyncMock, patch
@@ -20,6 +31,7 @@ from nextcloud_mcp_server.server.tag_exclusion import (
     _normalise_path,
     get_excluded_file_paths,
     get_excluded_tag_names,
+    has_excluded_descendant,
     is_path_excluded,
 )
 
@@ -119,6 +131,10 @@ class TestIsPathExcluded:
         assert is_path_excluded("/anything", set()) is False
 
     @pytest.mark.unit
+    def test_excluded_user_root_covers_every_path(self):
+        assert is_path_excluded("Private/file.txt", {""}) is True
+
+    @pytest.mark.unit
     def test_direct_match(self):
         assert is_path_excluded("/Secret.txt", {"Secret.txt"}) is True
 
@@ -149,6 +165,22 @@ class TestIsPathExcluded:
     def test_excluded_path_itself(self):
         # The excluded entry itself is excluded (not just its descendants).
         assert is_path_excluded("/Private", {"Private"}) is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("path", "excluded", "expected"),
+    [
+        ("", {"Private/file.txt"}, True),
+        ("Public", {"Public/Private/file.txt"}, True),
+        ("Public/", {"Public/Private/file.txt"}, True),
+        ("Public", {"Publicity/file.txt"}, False),
+        ("Public/visible.txt", {"Public/Private/file.txt"}, False),
+        ("Public", set(), False),
+    ],
+)
+def test_has_excluded_descendant_uses_path_segments(path, excluded, expected):
+    assert has_excluded_descendant(path, excluded) is expected
 
 
 class TestGetExcludedTagNames:

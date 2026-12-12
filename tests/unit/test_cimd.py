@@ -1,5 +1,16 @@
 """CIMD client_ids and RFC 9207 ``iss`` on the OAuth AS proxy (GH #1470)."""
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -9,6 +20,7 @@ import httpx2
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from starlette.datastructures import QueryParams
 
 import nextcloud_mcp_server.auth.client_registry as registry_mod
 import nextcloud_mcp_server.auth.oauth_routes as oauth_routes
@@ -205,14 +217,16 @@ async def test_slow_fetch_is_bounded_by_one_overall_deadline(monkeypatch):
 
 def _authorize_request(client_id: str, redirect_uri: str) -> MagicMock:
     request = MagicMock()
-    request.query_params = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "state": "client-state",
-        "code_challenge": "challenge",
-        "code_challenge_method": "S256",
-    }
+    request.query_params = QueryParams(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "state": "client-state",
+            "code_challenge": "challenge",
+            "code_challenge_method": "S256",
+        }
+    )
     request.app.state.oauth_context = {
         "config": {
             "discovery_url": "https://idp.example.com/.well-known/openid-configuration",
@@ -328,13 +342,18 @@ def _metadata_request(discovery_url: str | None) -> MagicMock:
 
 
 @pytest.mark.parametrize(
-    ("idp_registration", "static_clients", "advertised"),
-    [(None, "", False), ("https://idp/reg", "", True), (None, "claude-code", True)],
+    ("idp_registration", "static_clients", "dcr_enabled", "advertised"),
+    [
+        (None, "", False, False),
+        ("https://idp/reg", "", False, False),
+        ("https://idp/reg", "", True, True),
+        (None, "claude-code", False, True),
+    ],
 )
 async def test_metadata_advertises_registration_only_when_it_can_work(
-    _config, idp_registration, static_clients, advertised
+    _config, idp_registration, static_clients, dcr_enabled, advertised
 ):
-    _config(ALLOWED_MCP_CLIENTS=static_clients)
+    _config(ALLOWED_MCP_CLIENTS=static_clients, ENABLE_DCR=str(dcr_enabled).lower())
     discovery = {"registration_endpoint": idp_registration}
     with patch(
         "nextcloud_mcp_server.auth.oauth_routes.get_oidc_discovery",
@@ -352,7 +371,7 @@ async def test_metadata_advertises_registration_only_when_it_can_work(
 
 async def test_metadata_fails_open_when_discovery_is_unavailable(_config):
     """A discovery outage must not strip DCR from a deployment that has it."""
-    _config(ALLOWED_MCP_CLIENTS="")
+    _config(ALLOWED_MCP_CLIENTS="", ENABLE_DCR="true")
     with patch(
         "nextcloud_mcp_server.auth.oauth_routes.get_oidc_discovery",
         new=AsyncMock(side_effect=httpx2.ConnectError("idp unreachable")),

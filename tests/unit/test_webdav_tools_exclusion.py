@@ -12,6 +12,17 @@ made transparent by the ``basicauth_mode`` fixture below, which pins the
 deployment mode so these tests exercise path exclusion rather than auth.
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -359,6 +370,77 @@ async def test_copy_resource_blocks_excluded_destination_descendant(
             destination_path="/Private/copy.txt",
             ctx=_mock_ctx(fake_client),
         )
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "nc_webdav_delete_resource",
+        "nc_webdav_move_resource",
+        "nc_webdav_copy_resource",
+    ],
+)
+async def test_whole_tree_mutation_blocks_an_excluded_child(
+    tool_name, webdav_tools, fake_client, patch_get_client, patch_excluded
+):
+    """A parent operation must not move, remove, or expose a tagged child."""
+    patch_get_client(fake_client)
+    patch_excluded({"Public/Private/secret.txt"})
+    fn = webdav_tools[tool_name].fn
+    kwargs = (
+        {"path": "/Public"}
+        if tool_name.endswith("delete_resource")
+        else {
+            "source_path": "/Public",
+            "destination_path": "/Archive",
+        }
+    )
+
+    with pytest.raises(ToolError, match="contains an excluded path"):
+        await fn(ctx=_mock_ctx(fake_client), **kwargs)
+
+    getattr(
+        fake_client.webdav, tool_name.removeprefix("nc_webdav_")
+    ).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "tool_name", ["nc_webdav_move_resource", "nc_webdav_copy_resource"]
+)
+async def test_overwrite_blocks_destination_with_an_excluded_child(
+    tool_name, webdav_tools, fake_client, patch_get_client, patch_excluded
+):
+    patch_get_client(fake_client)
+    patch_excluded({"Private/secret.txt"})
+    fn = webdav_tools[tool_name].fn
+
+    with pytest.raises(ToolError, match="destination .* contains an excluded path"):
+        await fn(
+            source_path="/Public/visible.txt",
+            destination_path="/Private",
+            overwrite=True,
+            ctx=_mock_ctx(fake_client),
+        )
+
+    getattr(
+        fake_client.webdav, tool_name.removeprefix("nc_webdav_")
+    ).assert_not_called()
+
+
+async def test_copy_of_sibling_file_remains_allowed(
+    webdav_tools, fake_client, patch_get_client, patch_excluded
+):
+    patch_get_client(fake_client)
+    patch_excluded({"Public/Private/secret.txt"})
+    fake_client.webdav.copy_resource.return_value = {"status_code": 201}
+
+    await webdav_tools["nc_webdav_copy_resource"].fn(
+        source_path="/Public/visible.txt",
+        destination_path="/Archive/visible.txt",
+        ctx=_mock_ctx(fake_client),
+    )
+
+    fake_client.webdav.copy_resource.assert_awaited_once()
 
 
 # ── Listing / search filtering ──────────────────────────────────────────
