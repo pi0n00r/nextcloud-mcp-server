@@ -44,6 +44,7 @@ from opentelemetry.instrumentation.httpx import (
 )
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
 from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
@@ -1971,25 +1972,14 @@ def _max_request_body_size() -> int:
 
 
 def build_transport_security(settings: Settings) -> TransportSecuritySettings:
-    """Build the MCP transport-security settings from configuration.
+    """Build MCP transport security while preserving the fork's Host opt-in.
 
-    DNS rebinding protection is off unless MCP_DNS_REBINDING_PROTECTION is set.
-    That default is deliberate and preserves this fork's historical behavior:
-    FastMCP auto-enables Host validation for loopback binds with a
-    localhost-only allowlist, which rejects the service DNS names that
-    containerized deployments (Docker Compose, k8s) legitimately present.
-
-    Because this server always passes an explicit TransportSecuritySettings,
-    FastMCP's auto-enablement never applies — protection was previously off for
-    *every* bind address, including 0.0.0.0. Operators exposing the server
-    beyond a trusted network can now turn it back on and enumerate the
-    Host/Origin values their clients present.
+    Browser Origin validation is always enforced separately by
+    OriginCheckMiddleware. Host validation remains opt-in because fixed
+    localhost-only Host checks reject legitimate container service names.
     """
     allowed_hosts = _split_csv(settings.mcp_allowed_hosts)
-    allowed_origins = _split_csv(settings.mcp_allowed_origins)
     legacy_hosts = _split_csv(settings.mcp_dns_rebinding_allowed_hosts)
-    legacy_origins = _split_csv(settings.mcp_dns_rebinding_allowed_origins)
-
     if not allowed_hosts and legacy_hosts:
         allowed_hosts = legacy_hosts
         logger.warning(
@@ -2002,6 +1992,8 @@ def build_transport_security(settings: Settings) -> TransportSecuritySettings:
             "MCP_DNS_REBINDING_ALLOWED_HOSTS are set; using MCP_ALLOWED_HOSTS."
         )
 
+    allowed_origins = _split_csv(settings.mcp_allowed_origins)
+    legacy_origins = _split_csv(settings.mcp_dns_rebinding_allowed_origins)
     if not allowed_origins and legacy_origins:
         allowed_origins = legacy_origins
         logger.warning(
@@ -2014,12 +2006,14 @@ def build_transport_security(settings: Settings) -> TransportSecuritySettings:
             "MCP_DNS_REBINDING_ALLOWED_ORIGINS are set; using "
             "MCP_ALLOWED_ORIGINS."
         )
+    # The SDK and the always-on browser gate must agree on permitted Origins.
+    allowed_origins = list(dict.fromkeys(allowed_origins + build_cors_origins(settings)))
 
     if not settings.mcp_dns_rebinding_protection:
-        if allowed_hosts or allowed_origins:
+        if allowed_hosts:
             logger.warning(
-                "MCP DNS-rebinding allowlists are set but "
-                "MCP_DNS_REBINDING_PROTECTION is false, so they have no effect."
+                "MCP_ALLOWED_HOSTS is set but MCP_DNS_REBINDING_PROTECTION "
+                "is false, so the Host allowlist has no effect."
             )
         return TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
@@ -2029,8 +2023,14 @@ def build_transport_security(settings: Settings) -> TransportSecuritySettings:
             "empty. Set the hosts your clients present, e.g. "
             "'nextcloud-mcp:*,127.0.0.1:*,localhost:*'."
         )
+    if "*" in allowed_origins:
+        raise ValueError(
+            "An origin wildcard cannot be combined with "
+            "MCP_DNS_REBINDING_PROTECTION: the MCP SDK matches '*' literally. "
+            "List browser origins explicitly."
+        )
     logger.info(
-        "MCP DNS rebinding protection enabled (%d allowed host(s), %d allowed origin(s))",
+        "MCP Host protection enabled (%d allowed host(s), %d allowed origin(s))",
         len(allowed_hosts),
         len(allowed_origins),
     )
@@ -2042,15 +2042,51 @@ def build_transport_security(settings: Settings) -> TransportSecuritySettings:
 
 
 def build_cors_origins(settings: Settings) -> list[str]:
-    """Build the configured CORS origin list without changing legacy defaults."""
-    origins = _split_csv(settings.cors_allow_origins) or ["*"]
+    """Build the explicit browser CORS origin list; empty denies browsers."""
+    origins = _split_csv(settings.cors_allow_origins)
     if "*" in origins:
         logger.warning(
-            "CORS allows any origin with credentials (CORS_ALLOW_ORIGINS='*'). "
-            "Set CORS_ALLOW_ORIGINS to an explicit comma-separated list if this "
-            "server is reachable from a browser."
+            "CORS_ALLOW_ORIGINS='*' lets any web page call this server. "
+            "Set an explicit browser origin where possible."
         )
     return origins
+
+
+def _browser_origins(settings: Settings) -> list[str]:
+    """Use the same canonical, legacy, and CORS origins as the MCP SDK."""
+    mcp_origins = _split_csv(settings.mcp_allowed_origins)
+    if not mcp_origins:
+        mcp_origins = _split_csv(settings.mcp_dns_rebinding_allowed_origins)
+    return list(dict.fromkeys(mcp_origins + build_cors_origins(settings)))
+
+
+def _origin_allowed(origin: str, allowed: list[str]) -> bool:
+    """Allow an exact origin, a scheme-and-host any-port entry, or '*' ."""
+    return any(
+        entry in ("*", origin)
+        or (entry.endswith(":*") and origin.startswith(entry[:-1]))
+        for entry in allowed
+    )
+
+
+class OriginCheckMiddleware:
+    """Reject browser-supplied Origins for /mcp unless explicitly allowed."""
+
+    def __init__(self, app: ASGIApp, allowed_origins: list[str]) -> None:
+        self.app = app
+        self.allowed_origins = allowed_origins
+
+    async def __call__(
+        self, scope: StarletteScope, receive: Receive, send: Send
+    ) -> None:
+        if scope["type"] == "http" and scope["path"].startswith("/mcp"):
+            origin = Headers(scope=scope).get("origin")
+            if origin and not _origin_allowed(origin, self.allowed_origins):
+                logger.warning("Refused /mcp request from Origin %r", origin)
+                response = Response("Invalid Origin header", status_code=403)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _lazy_endpoint(module: str, name: str) -> Callable[[Request], Awaitable[Response]]:
@@ -3777,24 +3813,22 @@ def get_app(transport: str = "streamable-http", enabled_apps: list[str] | None =
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=log_client_user_agent)  # type: ignore[invalid-argument-type]
 
-    # Add CORS middleware to allow browser-based clients like MCP Inspector.
-    #
-    # The default is still "*", so behaviour is unchanged — but it is now a
-    # setting rather than a literal, and the wildcard is called out at startup.
-    # "*" together with allow_credentials=True is not the permissive-but-inert
-    # combination it looks like: Starlette echoes the request's Origin back
-    # instead of "*" (a bare "*" is invalid with credentials per the CORS spec),
-    # so *any* origin may send credentialed requests. Fine behind a private
-    # network or for local Inspector use; not something to leave unexamined on a
-    # server reachable from a browser.
+    # Gate browser Origins on /mcp even when Host validation is disabled.
+    app.add_middleware(
+        OriginCheckMiddleware,  # type: ignore[invalid-argument-type]
+        allowed_origins=_browser_origins(settings),
+    )
+
+    # Browser clients must list their Origin. A wildcard is deliberately
+    # credential-free; Starlette otherwise echoes arbitrary Origins back.
     cors_origins = build_cors_origins(settings)
     app.add_middleware(
         CORSMiddleware,  # type: ignore[invalid-argument-type]
         allow_origins=cors_origins,
-        allow_credentials=True,
+        allow_credentials="*" not in cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["*"],
+        expose_headers=["mcp-session-id", "mcp-protocol-version", "www-authenticate"],
     )
 
     # Add observability middleware (metrics + tracing)

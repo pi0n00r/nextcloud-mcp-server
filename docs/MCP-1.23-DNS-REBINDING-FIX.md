@@ -1,3 +1,10 @@
+<!--
+AI-NOTICE:Schema-Version=0.1
+AI-NOTICE:License=AGPL-3.0-or-later
+AI-NOTICE:Project=bridgette
+AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+-->
+
 # MCP 1.23.x DNS Rebinding Protection Configuration
 
 ## Problem
@@ -88,11 +95,17 @@ The default-off posture preserves existing container deployments; it is not a
 claim that every such deployment is safe. Authentication, reverse-proxy access
 controls, network policy, and DNS rebinding protection are independent layers.
 
-Enable the gate whenever the transport may be reached from browser-controlled
-or otherwise untrusted networks. Include every legitimate direct, container,
-and reverse-proxy Host value. An empty Host allowlist deliberately rejects all
-requests with `421 Misdirected Request`; a disallowed Origin is rejected with
-`403 Forbidden`.
+The always-on `/mcp` Origin check rejects browser requests unless their Origin
+is listed in `MCP_ALLOWED_ORIGINS` or `CORS_ALLOW_ORIGINS`. Both lists are empty
+by default. CLI and server-side clients normally send no Origin and continue
+to work. Host checking is a separate opt-in because container and proxy names
+vary by deployment.
+
+Enable Host checking when your deployment needs it and list every legitimate
+direct, container, and reverse-proxy Host value. Enabling it with an empty Host
+list fails at startup. A disallowed Host receives `421 Misdirected Request`;
+a disallowed browser Origin receives `403 Forbidden`. See
+[Transport security](configuration.md#transport-security) for settings.
 
 ## Testing
 
