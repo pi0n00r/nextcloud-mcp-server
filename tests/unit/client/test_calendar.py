@@ -2315,3 +2315,34 @@ def test_merge_heals_a_vtimezone_written_by_an_older_version():
     assert str(vevent.get("summary")) == "Renamed"
     assert vevent.get("dtstart").dt == old_dtstart.dt
     assert vevent.get("dtstart").params["TZID"] == old_dtstart.params["TZID"]
+
+
+def test_clear_todo_start_preserves_due():
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {"summary": "Task", "due": "2026-08-01", "dtstart": "2026-08-01"},
+        "uid-clear-start",
+    )
+    merged = client._merge_ical_todo_properties(stored, {"dtstart": ""})
+    assert "DTSTART" not in merged
+    assert client._parse_ical_todo(merged)["due"] == "2026-08-01"
+
+
+def test_clear_todo_start_requires_clearing_recurrence():
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {
+            "summary": "Task",
+            "due": "2026-08-01",
+            "dtstart": "2026-08-01",
+            "recurrence_rule": "FREQ=MONTHLY",
+        },
+        "uid-clear-recurring-start",
+    )
+    with pytest.raises(ValueError, match="cannot remove dtstart"):
+        client._merge_ical_todo_properties(stored, {"dtstart": ""})
+    merged = client._merge_ical_todo_properties(
+        stored, {"dtstart": "", "recurrence_rule": ""}
+    )
+    assert "RRULE" not in merged
+    assert "DTSTART" not in merged

@@ -5,6 +5,23 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v1.12.22 (2026-12-16)
+
+### Fixed
+
+- CIMD client metadata fetch retries another public IPv4 or IPv6 address when
+  the first connection fails, preserving DNS resolver order and a bounded
+  connection timeout.
+- Clearing a calendar Task start date works when the Task does not recur or
+  when its recurrence is cleared in the same update.
+
+### Known issue
+
+- Collectives page tags are not yet enforced across file and search tools in
+  this maintenance line. See [ERRATA.md](ERRATA.md).
+
+This is a source release; container package publication is separate.
+
 ## v1.12.19 (2026-12-04)
 
 ### Fix

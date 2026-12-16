@@ -13,6 +13,26 @@ AI-NOTICE:Contact=https://AImends.bajaj.com/
 
 # Errata
 
+## Collectives page tags are not enforced across file access
+
+**Status:** Open in the Bridgette 1.12.x maintenance line. The upstream
+correction has not been adapted to this line or released in a 1.12.x package.
+
+**Affected builds:** Bridgette 1.12.x builds through `v1.12.22` that expose
+Collectives tools and use `EXCLUDED_TAGS` to hide Collectives pages.
+
+A tag applied to a Collectives page through the Collectives app is distinct
+from a Nextcloud file system tag. In affected builds, the page tag may not
+exclude the backing file from WebDAV and search results. Do not treat the
+Collectives page tag alone as an access boundary for an MCP client.
+
+### Operator action
+
+Until a corrected 1.12.x build is available, restrict access to sensitive
+Collectives content with Nextcloud permissions or withhold the affected
+files from MCP access. Check both direct file reads and search results when
+validating an exclusion. No data is changed by this defect.
+
 ## Calendar Task creation can duplicate after an ambiguous retry
 
 Sorry bro, my bad.
