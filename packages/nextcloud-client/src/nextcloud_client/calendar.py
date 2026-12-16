@@ -193,7 +193,7 @@ _EVENT_REMINDER_DESCRIPTION = "Event reminder"
 _TODO_REMINDER_DESCRIPTION = "Todo reminder"
 
 _TODO_CLEAR_DTSTART_OF_RECURRING = (
-    "cannot remove dtstart from a recurring todo; pass recurrence_rule=\"\" "
+    'cannot remove dtstart from a recurring todo; pass recurrence_rule="" '
     "as well to remove the series"
 )
 _TODO_RRULE_NEEDS_DTSTART = (
