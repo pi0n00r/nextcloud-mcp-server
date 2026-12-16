@@ -8,8 +8,8 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 ## Bridgette v2.14.1 (2026-12-16)
 
 Personal and Multi-User editions share this source release at application
-version 0.268.3. Personal remains the maintained release gate; Multi-User is
-community supported.
+version 0.268.3. Personal remains the maintained release gate; Multi-User
+remains available and tested for compatibility without a dedicated maintainer.
 
 ### Fixed
 
@@ -19,8 +19,8 @@ community supported.
 ## Bridgette v2.14.0 (2026-12-16)
 
 Personal and Multi-User editions share this source release at application
-version 0.268.2. Personal remains the maintained release gate; Multi-User is
-community supported.
+version 0.268.2. Personal remains the maintained release gate; Multi-User
+remains available and tested for compatibility without a dedicated maintainer.
 
 ### Changed
 

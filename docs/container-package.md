@@ -13,11 +13,13 @@ AI-NOTICE:Contact=https://AImends.bajaj.com/
 
 # Container Package
 
-The published container package is pinned to an immutable product tag:
+The published container package has a versioned tag and an immutable index digest:
 
 ```bash
-ghcr.io/pi0n00r/nextcloud-mcp-server:v2.12.1
+ghcr.io/pi0n00r/nextcloud-mcp-server:v2.14.1
 ```
+
+Index digest: `sha256:0bd4c2c9ec91f8e498d8b333c9cea142d57f6cf6a043bfa6647f41ca35978a7f`.
 
 [Browse published package versions](https://github.com/pi0n00r/nextcloud-mcp-server/pkgs/container/nextcloud-mcp-server).
 
@@ -52,7 +54,7 @@ docker run --detach --name nextcloud-mcp \
   --health-timeout 5s \
   --health-retries 3 \
   --health-start-period 20s \
-  ghcr.io/pi0n00r/nextcloud-mcp-server:v2.12.1
+  ghcr.io/pi0n00r/nextcloud-mcp-server:v2.14.1
 ```
 
 Then connect the MCP client to:
@@ -83,5 +85,5 @@ http://[::1]:8000/health/ready
   checks.
 - The package uses the exact package tag and does not publish a floating
   `latest` tag.
-- Package `v2.12.1` is built from application version `0.244.1` at source
-  revision `ec8a86a067fc855be3c5c59bf549bf26fabeb55f`.
+- Package `v2.14.1` is built from application version `0.268.3` at source
+  revision `09d5ca231eae423f2df694cf14aad01d5ca7c2fb`.
