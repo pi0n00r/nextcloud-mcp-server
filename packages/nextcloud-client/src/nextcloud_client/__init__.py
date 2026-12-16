@@ -22,12 +22,11 @@ from .contacts import ContactsClient
 from .cookbook import CookbookClient
 from .deck import DeckClient
 from .groups import GroupsClient
-from .http import nextcloud_httpx_client, nextcloud_httpx_transport
+from .http import USER_AGENT, nextcloud_httpx_client, nextcloud_httpx_transport
 from .lucarne import LucarneClient
 from .mail import MailClient
 from .news import NewsClient
 from .notes import NotesClient
-from .notes_search import NotesSearchController
 from .ocs import OCS_REQUEST_HEADERS
 from .pantry import PantryClient
 from .photos import PhotosClient
@@ -173,10 +172,13 @@ class NextcloudClient:
         token: str | None = None,
         verify: bool | ssl.SSLContext = True,
         keepalive: bool = True,
+        user_agent: str = USER_AGENT,
     ):
         # ``verify`` is httpx2's: False disables TLS verification, and an
         # SSLContext carries a custom CA. ``keepalive=False`` opens a fresh
         # connection per request (see ``http.nextcloud_httpx_transport``).
+        # ``user_agent`` is sent as ``User-Agent`` on every request, CalDAV
+        # included. It defaults to ``http.USER_AGENT`` (``nextcloud-client/<version>``).
         #
         # ``username`` is the Nextcloud UID and DAV path fallback. Discovery can
         # replace that fallback with the canonical principal id when Nextcloud
@@ -193,6 +195,7 @@ class NextcloudClient:
             base_url=base_url,
             auth=auth,
             verify=verify,
+            user_agent=user_agent,
             transport=AsyncDisableCookieTransport(
                 nextcloud_httpx_transport(verify=verify, keepalive=keepalive)
             ),
@@ -214,6 +217,7 @@ class NextcloudClient:
             password=password,
             token=token,
             verify=verify,
+            user_agent=user_agent,
         )
         self.contacts = ContactsClient(self._client, username)
         self.cookbook = CookbookClient(self._client, username)
@@ -232,9 +236,6 @@ class NextcloudClient:
         self.photos = PhotosClient(self._client, username)
         self.unified_search = UnifiedSearchClient(self._client, username)
 
-        # Initialize controllers
-        self._notes_search = NotesSearchController()
-
     @classmethod
     def from_token(
         cls,
@@ -244,6 +245,7 @@ class NextcloudClient:
         *,
         verify: bool | ssl.SSLContext = True,
         keepalive: bool = True,
+        user_agent: str = USER_AGENT,
     ):
         """Create NextcloudClient with OAuth bearer token.
 
@@ -253,6 +255,7 @@ class NextcloudClient:
             username: Nextcloud username
             verify: TLS verification, as for ``__init__``
             keepalive: Connection reuse, as for ``__init__``
+            user_agent: ``User-Agent`` header, as for ``__init__``
 
         Returns:
             NextcloudClient configured with bearer token authentication
@@ -265,6 +268,7 @@ class NextcloudClient:
             token=token,
             verify=verify,
             keepalive=keepalive,
+            user_agent=user_agent,
         )
 
     async def capabilities(self):
@@ -315,11 +319,6 @@ class NextcloudClient:
                 if value:
                     enabled.add(value)
         return enabled
-
-    async def notes_search_notes(self, *, query: str):
-        """Search notes using token-based matching with relevance ranking."""
-        all_notes = self.notes.get_all_notes()
-        return await self._notes_search.search_notes(all_notes, query)
 
     async def _walk_tagged_dir(
         self,

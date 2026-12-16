@@ -5,6 +5,68 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v0.268.2 (2026-12-15)
+
+### Fix
+
+- **deps**: update dependency fastembed to >=0.10,<0.11
+
+## v0.268.1 (2026-12-14)
+
+### Fix
+
+- **search**: log tracebacks for tag lookup failures in file verification
+- **search**: apply Collectives tags to file results in EXCLUDED_TAGS-only verification
+
+## v0.268.0 (2026-12-14)
+
+### Feat
+
+- **client**: send a nextcloud-client/<version> User-Agent by default
+
+## v0.267.1 (2026-12-14)
+
+### Fix
+
+- **auth**: preserve CIMD resolver order and set a one-second connect timeout floor
+- **auth**: support IPv4/IPv6 connection fallback for CIMD metadata fetching
+
+## v0.267.0 (2026-12-14)
+
+### Feat
+
+- identify outbound HTTP as "Nextcloud MCP Server/<version>"
+
+## v0.266.2 (2026-12-14)
+
+### Fix
+
+- **tags**: apply Collectives tags to the file path policy
+
+## v0.266.1 (2026-12-13)
+
+### Fix
+
+- **calendar**: only refuse clearing dtstart when the todo still recurs
+- **calendar**: allow clearing todo due/dtstart with an empty string
+
+## v0.266.0 (2026-12-13)
+
+### BREAKING CHANGE
+
+- nc_notes_search_notes changes behaviour:
+- matching is AND (every term must match) instead of OR (any term);
+- terms match as case-insensitive substrings instead of whole tokens, over
+  title, category and content;
+- results are ordered by last modified (newest first) instead of by score;
+- `score` is always null and `category` always empty in search results;
+- an empty or whitespace-only query is rejected with an error pointing to
+  nc_notes_list_notes instead of listing every note.
+
+### Feat
+
+- **notes**: back nc_notes_search_notes with the Notes Unified Search provider
+
 ## v0.265.0 (2026-12-12)
 
 ### Feat
