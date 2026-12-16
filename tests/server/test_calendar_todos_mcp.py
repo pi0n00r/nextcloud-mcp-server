@@ -757,9 +757,7 @@ async def test_empty_due_clears_the_stored_due_date(
         temporary_calendar, {"summary": "Clear my due", "due": "2026-12-04"}
     )
 
-    etag = (
-        await _stored_todo(nc_client, temporary_calendar, created["uid"])
-    )["etag"]
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
@@ -784,9 +782,7 @@ async def test_empty_dtstart_clears_the_start_and_keeps_due(
         {"summary": "Window", "dtstart": "2026-08-01", "due": "2026-08-08"},
     )
 
-    etag = (
-        await _stored_todo(nc_client, temporary_calendar, created["uid"])
-    )["etag"]
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
@@ -816,9 +812,7 @@ async def test_empty_dtstart_on_a_recurring_todo_is_refused(
         },
     )
 
-    etag = (
-        await _stored_todo(nc_client, temporary_calendar, created["uid"])
-    )["etag"]
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
@@ -849,9 +843,7 @@ async def test_empty_dtstart_with_empty_recurrence_rule_removes_both(
         },
     )
 
-    etag = (
-        await _stored_todo(nc_client, temporary_calendar, created["uid"])
-    )["etag"]
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
