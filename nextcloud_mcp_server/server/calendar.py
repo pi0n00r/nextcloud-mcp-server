@@ -1460,7 +1460,7 @@ def configure_calendar_tools(mcp: MCPServer):
                 Omit it or pass null to preserve the stored DUE property. Pass
                 an empty string to remove DUE.
             dtstart: New start date/time (ISO format). Date-only means whole-day.
-                Pass an empty string to remove it; a recurring todo also requires
+                Pass an empty string to remove it. A recurring todo also requires
                 clearing recurrence_rule. A side left unchanged keeps the stored kind, so a bare date
                 still becomes a date-time on an existing timed todo.
             completed: Completion timestamp (ISO format)
