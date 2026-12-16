@@ -2008,7 +2008,9 @@ def build_transport_security(settings: Settings) -> TransportSecuritySettings:
             "MCP_ALLOWED_ORIGINS."
         )
     # The SDK and the always-on browser gate must agree on permitted Origins.
-    allowed_origins = list(dict.fromkeys(allowed_origins + build_cors_origins(settings)))
+    allowed_origins = list(
+        dict.fromkeys(allowed_origins + build_cors_origins(settings))
+    )
 
     if not settings.mcp_dns_rebinding_protection:
         if allowed_hosts:

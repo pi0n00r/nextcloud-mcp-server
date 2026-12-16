@@ -5,6 +5,28 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v2.14.0 (2026-12-16)
+
+Personal and Multi-User editions share this source release at application
+version 0.268.2. Personal remains the maintained release gate; Multi-User is
+community supported.
+
+### Changed
+
+- Notes search now uses Nextcloud Notes Unified Search. Queries require every
+  term, match case-insensitive substrings, and return newest results first;
+  empty queries are rejected. This changes the previous search behavior.
+- Outbound HTTP identifies the server and client version.
+
+### Fixed
+
+- Collectives page tags participate in file-path and search exclusion policy.
+- CIMD metadata fetch can fall back across public IPv4 and IPv6 addresses.
+- Calendar Tasks can clear a start date when recurrence is absent or cleared
+  in the same update.
+
+This is a source release; container package publication is separate.
+
 ## v0.268.2 (2026-12-15)
 
 ### Fix

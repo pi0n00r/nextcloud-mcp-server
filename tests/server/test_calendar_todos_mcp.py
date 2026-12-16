@@ -757,9 +757,15 @@ async def test_empty_due_clears_the_stored_due_date(
         temporary_calendar, {"summary": "Clear my due", "due": "2026-12-04"}
     )
 
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
-        {"calendar_name": temporary_calendar, "todo_uid": created["uid"], "due": ""},
+        {
+            "calendar_name": temporary_calendar,
+            "todo_uid": created["uid"],
+            "etag": etag,
+            "due": "",
+        },
     )
 
     assert result.is_error is False
@@ -776,11 +782,13 @@ async def test_empty_dtstart_clears_the_start_and_keeps_due(
         {"summary": "Window", "dtstart": "2026-08-01", "due": "2026-08-08"},
     )
 
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
             "calendar_name": temporary_calendar,
             "todo_uid": created["uid"],
+            "etag": etag,
             "dtstart": "",
         },
     )
@@ -804,11 +812,13 @@ async def test_empty_dtstart_on_a_recurring_todo_is_refused(
         },
     )
 
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
             "calendar_name": temporary_calendar,
             "todo_uid": created["uid"],
+            "etag": etag,
             "dtstart": "",
         },
     )
@@ -833,11 +843,13 @@ async def test_empty_dtstart_with_empty_recurrence_rule_removes_both(
         },
     )
 
+    etag = (await _stored_todo(nc_client, temporary_calendar, created["uid"]))["etag"]
     result = await nc_mcp_client.call_tool(
         "nc_calendar_update_todo",
         {
             "calendar_name": temporary_calendar,
             "todo_uid": created["uid"],
+            "etag": etag,
             "dtstart": "",
             "recurrence_rule": "",
         },
