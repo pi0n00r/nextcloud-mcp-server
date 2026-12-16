@@ -18,7 +18,7 @@ AI-NOTICE:Contact=https://AImends.bajaj.com/
 **Status:** Open in the Bridgette 1.12.x maintenance line. The upstream
 correction has not been adapted to this line or released in a 1.12.x package.
 
-**Affected builds:** Bridgette `v1.12.19` and earlier builds that expose
+**Affected builds:** Bridgette 1.12.x builds through `v1.12.21` that expose
 Collectives tools and use `EXCLUDED_TAGS` to hide Collectives pages.
 
 A tag applied to a Collectives page through the Collectives app is distinct
