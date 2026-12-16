@@ -1632,6 +1632,13 @@ aware of:
   REPORT) *per excluded tag*, concurrently, while holding a single verification
   slot. A deployment with a long `EXCLUDED_TAGS` list may want to **lower
   `VERIFICATION_CONCURRENCY`** so that fan-out does not overwhelm the backend.
+  While `EXCLUDED_TAGS` or `ALLOWED_TAGS` is set, verifying a search with a
+  surviving `file` result also applies
+  [Collectives tags](#collectives-pages): it lists the user's collectives,
+  then each collective's pages, plus one tag-list request per collective with
+  tagged pages, all inside the same verification slot. This happens whether or
+  not any result is a Collectives page, once per search in either mode, and
+  nothing is cached across searches.
 - **Shared files**: a file an owner tagged and shared with the searcher only
   survives verification if the owner's tag is user-visible (access level
   `public` or `restricted`) and so surfaces in the *searcher's* tag REPORT.
@@ -2059,6 +2066,11 @@ of those paths is excluded.
 Tagging a **folder** hides the folder itself **and** every descendant
 recursively, via path-prefix match.
 
+A Collectives page whose Collectives tag has an excluded name behaves in every
+row above like a file with an excluded system tag, and a page that has
+subpages hides its folder and the subpages in it (see *Collectives pages*
+below).
+
 #### Collectives pages
 
 `EXCLUDED_TAGS` also covers Collectives pages. A page's tags come from two
@@ -2087,6 +2099,52 @@ denied), and kept out of semantic search: the scanner
 does not index it, and an already indexed page is removed from the index for
 every reader. `collectives_get_pages` and `collectives_get_trashed_pages`
 return page metadata only and are unchanged.
+
+**The page's file, through the file tools.** Every member of a collective can
+also reach a page as a file under `.Collectives/<collective>/` in their own
+files. So while `EXCLUDED_TAGS` or `ALLOWED_TAGS` is set, the WebDAV file tools,
+`nc_search` and every other path- or id-based file tool in the *Behaviour*
+table above apply Collectives tags too. Each call lists the user's collectives
+and their pages, resolves the Collectives tags of every tagged page, and
+treats each matching page like a file with that system tag:
+
+- A leaf page, stored as `<Page>.md`, covers its file.
+- A page with subpages, stored as `<Page>/Readme.md`, covers the folder
+  `<Page>`, and with it every subpage, the same way a system tag on that folder
+  does.
+- The collective's landing page (`Readme.md` at the collective's root) covers
+  only its own file, not the collective.
+
+An excluded name hides the page; with `ALLOWED_TAGS`, an allowed name admits
+it, and exclusion still wins. A `files` or `fulltextsearch` hit on a hidden
+page's file is withheld by `nc_search` and counted in `withheld_count`.
+
+If a lookup fails (listing the collectives, a collective's pages or its tag
+list), the server logs a warning and:
+
+- with `EXCLUDED_TAGS` only, fails open for that collective: its
+  Collectives-tagged pages stay visible to the file tools, as with a system tag
+  that cannot be resolved;
+- with `ALLOWED_TAGS` set, denies every file for that call, as a failed
+  `ALLOWED_TAGS` lookup does.
+
+A server without the Collectives app (its API answers 404) is not a failure:
+nothing changes.
+
+Semantic search of indexed `file` documents applies Collectives tags too:
+
+- The scanner does not index the `.md` file of a page a Collectives tag hides
+  (or a file under the folder of such a page with subpages), and its sweep
+  removes one indexed before the tag was added.
+- The search verifier withholds such a file in both modes. With
+  `EXCLUDED_TAGS` only, it drops the result and evicts it from the index, as
+  for a system-tagged file. With `ALLOWED_TAGS` set, it withholds the result
+  without eviction, and the scanner's sweep removes it later.
+- The indexing tags `VECTOR_SYNC_TAG` / `VECTOR_SYNC_KEYWORD_TAG` still match
+  system tags only (see below).
+
+The Collectives tools and semantic search of `collective_page` documents check
+each page's Collectives tags themselves.
 
 While `EXCLUDED_TAGS` or `ALLOWED_TAGS` is set, the Collectives tools fail
 closed: a page whose file path Nextcloud does not report, a tag lookup that
@@ -2124,13 +2182,30 @@ tool surface**, not hiding files from a determined operator. Specifically:
 - The exclusion is enforced at the MCP tool layer only. Direct WebDAV /
   Nextcloud client access still sees the files; this feature does not
   alter Nextcloud's underlying access control.
+- **A tag on a shared item applies to everyone who can see it.** A tag on a
+  collective page, a group folder or a shared file is one tag on one item:
+  there is no per-user copy, so it hides or admits the item for every user the
+  server acts for.
+- **Collectives tags are a convenience control.** They have no access level:
+  any member of the collective with edit rights can assign, remove, rename or
+  delete them in the Collectives app, outside the MCP tools. For a guarantee
+  that the server's account cannot undo, put a `restricted` system tag on the
+  page's file or on the collective's folder instead.
 
 ### Performance note
 
 The excluded path set is resolved per WebDAV tool call (1 PROPFIND for
 each tag name + 1 REPORT per tag). For typical setups (a handful of
 tagged files under one or two tag names) the overhead is negligible.
-Caching may be added in a future release.
+
+While `EXCLUDED_TAGS` or `ALLOWED_TAGS` is set, each file tool call also lists
+the user's collectives (one request) and each collective's pages (one request
+per collective), plus one tag-list request per collective that has pages with
+Collectives tags. With neither setting set, no Collectives request is made.
+The Collectives tools skip this listing, as they check each page's tags
+themselves.
+
+Nothing is cached between calls yet; caching may be added in a future release.
 
 ### Scope
 

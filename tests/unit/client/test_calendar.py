@@ -7,6 +7,17 @@ ourselves — we pass the raw credential plus an explicit ``auth_type`` and let
 caldav build whichever auth its backend needs.
 """
 
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Author=Gary Bajaj
+# AI-NOTICE:Exploitation-Deterrence=true
+# AI-NOTICE:Operator-Override-Required=true
+# AI-NOTICE:Override-Reason-Required=false
+# AI-NOTICE:Severity=high
+# AI-NOTICE:Escalation=warn
+# AI-NOTICE:Scope=file
+# AI-NOTICE:Contact=https://AImends.bajaj.com/
+
 import logging
 import string
 from datetime import timedelta
@@ -2356,3 +2367,85 @@ def test_merge_heals_a_vtimezone_written_by_an_older_version():
     assert str(vevent.get("summary")) == "Renamed"
     assert vevent.get("dtstart").dt == old_dtstart.dt
     assert vevent.get("dtstart").params["TZID"] == old_dtstart.params["TZID"]
+
+
+def test_empty_due_removes_the_stored_due_date():
+    """An explicit "" clears DUE instead of being silently ignored."""
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {"summary": "No deadline", "due": "2026-12-04"}, "uid-todo-clear-due"
+    )
+
+    merged = client._merge_ical_todo_properties(stored, {"due": ""})
+
+    parsed = client._parse_ical_todo(merged)
+    assert parsed.get("due") is None
+    assert parsed["summary"] == "No deadline"
+
+
+def test_empty_dtstart_removes_start_and_keeps_due():
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {"summary": "Window", "due": "2026-08-08", "dtstart": "2026-08-01"},
+        "uid-todo-clear-start",
+    )
+
+    merged = client._merge_ical_todo_properties(stored, {"dtstart": ""})
+
+    parsed = client._parse_ical_todo(merged)
+    assert parsed.get("dtstart") is None
+    assert parsed["due"] == "2026-08-08"
+
+
+def test_clearing_dtstart_of_a_recurring_todo_is_rejected():
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {
+            "summary": "Monthly",
+            "due": "2026-08-01",
+            "dtstart": "2026-08-01",
+            "recurrence_rule": "FREQ=MONTHLY",
+        },
+        "uid-todo-clear-recurring",
+    )
+
+    with pytest.raises(ValueError, match="cannot remove dtstart"):
+        client._merge_ical_todo_properties(stored, {"dtstart": ""})
+
+
+def test_clearing_dtstart_and_recurrence_together_works():
+    client = _pure_client()
+    stored = client._create_ical_todo(
+        {
+            "summary": "Monthly",
+            "due": "2026-08-01",
+            "dtstart": "2026-08-01",
+            "recurrence_rule": "FREQ=MONTHLY",
+        },
+        "uid-todo-clear-series",
+    )
+
+    merged = client._merge_ical_todo_properties(
+        stored, {"dtstart": "", "recurrence_rule": ""}
+    )
+
+    assert "RRULE" not in merged
+    assert "DTSTART" not in merged
+    assert client._parse_ical_todo(merged)["due"] == "2026-08-01"
+
+
+def test_unrelated_update_of_rrule_todo_without_dtstart_still_works():
+    """Other clients store recurring todos with RRULE + DUE but no DTSTART."""
+    client = _pure_client()
+    stored = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n"
+        "BEGIN:VTODO\r\nUID:uid-todo-rrule-no-start\r\nDTSTAMP:20260801T000000Z\r\n"
+        "SUMMARY:Water plants\r\nDUE;VALUE=DATE:20260801\r\nRRULE:FREQ=WEEKLY\r\n"
+        "END:VTODO\r\nEND:VCALENDAR\r\n"
+    )
+
+    merged = client._merge_ical_todo_properties(stored, {"status": "COMPLETED"})
+    assert "STATUS:COMPLETED" in merged
+
+    merged = client._merge_ical_todo_properties(stored, {"summary": "x"})
+    assert "SUMMARY:x" in merged

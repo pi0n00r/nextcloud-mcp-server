@@ -143,6 +143,29 @@ _SHORT_LINK = re.compile(r"(?:^|/)f/(?P<id>[0-9]{1,19})/?$")
 _FILES_APP = re.compile(r"(?:^|/)apps/files(?:/|$)")
 # Bounded: int() refuses strings past sys.get_int_max_str_digits().
 _DIGITS = re.compile(r"[0-9]{1,19}")
+# The Notes provider's resourceUrl: route ``notes.page.indexnote`` (``/note/{id}``).
+_NOTE_LINK = re.compile(r"(?:^|/)apps/notes/note/(?P<id>[0-9]{1,19})/?$")
+_INT64_MAX = 2**63 - 1
+
+
+def note_id_from_url(url: object) -> int | None:
+    """The note id in a Notes search entry's ``resourceUrl``; ``None`` if absent.
+
+    Accepts absolute URLs and bare paths, with or without ``/index.php/`` and a
+    subfolder prefix, and ignores a trailing ``/``, query string or fragment.
+    Returns a positive int64 or ``None``. Never raises.
+    """
+    if not isinstance(url, str):
+        return None
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return None
+    match = _NOTE_LINK.search(path)
+    if match is None:
+        return None
+    note_id = int(match["id"])
+    return note_id if 0 < note_id <= _INT64_MAX else None
 
 
 def _webdav_path(path: str) -> str | None:
@@ -434,7 +457,9 @@ def configure_unified_search_tools(mcp: MCPServer) -> None:
         provider failed or was skipped.
 
         Args:
-            term: What to search for (not blank)
+            term: What to search for (not blank). For fulltextsearch, several
+                words match ANY of them. Use +word to require a word, -word to
+                exclude one, "two words" for a phrase and prefix* for a prefix
             providers: Provider ids to query. Omit for the default above
             since: ISO 8601 lower bound. Providers without this filter are skipped
             until: ISO 8601 upper bound. Providers without this filter are skipped
