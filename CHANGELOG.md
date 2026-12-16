@@ -5,6 +5,17 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## Bridgette v2.14.1 (2026-12-16)
+
+Personal and Multi-User editions share this source release at application
+version 0.268.3. Personal remains the maintained release gate; Multi-User is
+community supported.
+
+### Fixed
+
+- The gateway measures embedding dimensions with a probe when its model
+  catalogue does not report a usable dimension.
+
 ## Bridgette v2.14.0 (2026-12-16)
 
 Personal and Multi-User editions share this source release at application
@@ -26,6 +37,13 @@ community supported.
   in the same update.
 
 This is a source release; container package publication is separate.
+
+## v0.268.3 (2026-12-16)
+
+### Fix
+
+- **gateway**: measure the embedding dimension with one probe embed when /v1/models cannot answer
+
 
 ## v0.268.2 (2026-12-15)
 

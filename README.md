@@ -63,7 +63,7 @@ automation:
 |---|---|
 | **Current tool surface** | 217 tools across 16 Nextcloud application surfaces, plus capability-gated semantic search and 7 SAR tools |
 | **Transports** | Streamable HTTP and stdio |
-| **Latest Multi-User and Personal source release** | `v2.14.0` (application `0.268.2`): Collectives tag policy, calendar and CIMD corrections |
+| **Latest Multi-User and Personal source release** | `v2.14.1` (application `0.268.3`): gateway embedding dimension fallback |
 | **Latest Multi-User and Personal package** | `ghcr.io/pi0n00r/nextcloud-mcp-server:v2.12.1` (application `0.244.1`) |
 | **Stable line** | `v1.12.22` (application `0.212.0`) |
 | **Architectures** | `linux/amd64`, `linux/arm64` |
@@ -159,7 +159,7 @@ deployment details and health-check configuration.
 For a local stdio integration:
 
 ```bash
-git clone --branch v2.14.0 --depth 1 \
+git clone --branch v2.14.1 --depth 1 \
   https://github.com/pi0n00r/nextcloud-mcp-server.git
 cd nextcloud-mcp-server
 uv sync --locked
