@@ -5,6 +5,25 @@ All notable changes to the Nextcloud MCP Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [PEP 440](https://peps.python.org/pep-0440/).
 
+## v0.269.0 (2026-12-16)
+
+### Feat
+
+- **deck**: return compact board summaries from deck_get_boards
+
+## v0.268.5 (2026-12-16)
+
+### Perf
+
+- **docker**: ship compiled Python in the image
+- **pdf**: stop PDF worker processes importing the whole server
+
+## v0.268.4 (2026-12-16)
+
+### Fix
+
+- **client**: send a streamed request body once instead of retrying it
+
 ## Bridgette v2.14.1 (2026-12-16)
 
 Personal and Multi-User editions share this source release at application

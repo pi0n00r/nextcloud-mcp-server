@@ -99,6 +99,7 @@ FORK_TOUCHED=(
     "tests/unit/test_calendar_tools.py"
     "tests/unit/test_astrolabe_links.py"
     "tests/unit/test_compact_tool_results.py"
+    "tests/unit/test_deck_server.py"
     "tests/unit/test_compose_network_policy.py"
     "tests/unit/test_elicitation.py"
     "tests/unit/test_image_view.py"
