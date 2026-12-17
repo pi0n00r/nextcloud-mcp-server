@@ -23,6 +23,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from nextcloud_mcp_server.auth.scope_authorization import _get_stored_scopes
 from nextcloud_mcp_server.config import Settings, get_settings
 from nextcloud_mcp_server.config_validators import AuthMode, detect_auth_mode
 from nextcloud_mcp_server.features import rerank_available
@@ -235,6 +236,39 @@ async def require_admin_scope(request: Request) -> str:
     if "admin" not in scopes:
         raise AdminScopeRequired("admin scope required")
     return user_id
+
+
+async def search_scope_refusal(
+    request: Request, user_id: str, validated: dict[str, Any]
+) -> JSONResponse | None:
+    """The 403 for a caller who may not search the index, or None.
+
+    The search routes need ``semantic.read``, as ``nc_semantic_search`` does.
+    Under Login Flow v2 a stored app-password scope list without it refuses. A
+    user with no stored app password is let through: those routes serve them a
+    search of their own documents.
+    """
+    if "semantic.read" not in (validated.get("scopes") or []):
+        # shortcut: logged, not refused, because released Astrolabe versions
+        # request no extra scopes for search. Refuse once they ask for it.
+        logger.info(
+            "%s: the token of client %s lacks semantic.read; a later version "
+            "will refuse it",
+            request.url.path,
+            validated.get("client_id"),
+        )
+    if not get_settings().enable_login_flow:
+        return None
+    stored = await _get_stored_scopes(user_id)
+    if stored is None or stored == "all" or "semantic.read" in stored:
+        return None
+    return JSONResponse(
+        {
+            "error": "insufficient_scope",
+            "message": "this needs the semantic.read scope",
+        },
+        status_code=403,
+    )
 
 
 def _sanitize_error_for_client(error: Exception, context: str = "") -> str:
