@@ -27,7 +27,7 @@ import anyio
 from httpx2 import HTTPStatusError, ReadError, RemoteProtocolError, Response
 
 from . import instrumentation
-from .base import BaseNextcloudClient
+from .base import BaseNextcloudClient, ResponseTooLarge, _expected_content_length
 from .dav_errors import DavError
 from .dav_urls import encode_dav_path
 
@@ -219,23 +219,6 @@ def _read_complete_body(response: Response, label: str) -> bytes:
     return content
 
 
-def _expected_content_length(response: Response) -> int | None:
-    """The comparable ``Content-Length``, or ``None`` when the check can't apply."""
-    content_encoding = response.headers.get("content-encoding")
-    if content_encoding is not None and content_encoding.lower() != "identity":
-        return None
-    declared = response.headers.get("content-length")
-    if declared is None:
-        return None
-    try:
-        expected = int(declared)
-    except ValueError:
-        return None
-    if expected < 0:
-        return None
-    return expected
-
-
 def _verify_content_length(response: Response, received: int, label: str) -> None:
     """Raise :class:`RemoteProtocolError` when ``received`` is a short read."""
     expected = _expected_content_length(response)
@@ -276,6 +259,7 @@ STALE_GET_ERRORS = (RemoteProtocolError, ReadError)
 # ids OR-ed into one ``find_files_by_ids`` SEARCH. A search page verifies at most
 # a few hundred files, so this is usually a single request.
 FILE_ID_BATCH = 100
+FILE_ID_HEADROOM = 8
 
 
 def _reject_path_traversal(path: str) -> str:
@@ -576,7 +560,7 @@ class WebDAVClient(BaseNextcloudClient):
         for attempt in range(1, WEBDAV_GET_MAX_ATTEMPTS + 1):
             try:
                 response = await self._make_request(
-                    "GET", webdav_path, headers=_RESOURCE_GET_HEADERS
+                    "GET", webdav_path, headers=_RESOURCE_GET_HEADERS, max_response_bytes=None
                 )
                 response.raise_for_status()
                 return response, _read_complete_body(response, label)
@@ -1290,6 +1274,8 @@ class WebDAVClient(BaseNextcloudClient):
                 "GET",
                 self._webdav_path(path),
                 headers={"Range": f"bytes={offset}-{offset + length - 1}"},
+                # File content, and a server that ignores Range sends it all.
+                max_response_bytes=None,
             )
         except HTTPStatusError as e:
             if e.response.status_code != 416:
@@ -1336,6 +1322,7 @@ class WebDAVClient(BaseNextcloudClient):
         response = await self._make_request(
             "GET",
             "/core/preview.png",
+            max_response_bytes=None,  # Image content, not a listing.
             params={
                 "file": "/" + path.lstrip("/"),
                 "x": size,
@@ -1925,6 +1912,12 @@ class WebDAVClient(BaseNextcloudClient):
                     limit=page_size,
                     offset=offset,
                 )
+            except ResponseTooLarge:
+                # A page too large to buffer says nothing about offset support,
+                # and the single fetch would be larger still. Never fall back
+                # or return the rows so far: a partial listing would read as
+                # deleted files.
+                raise
             except Exception:
                 if offset == 0:
                     raise
@@ -2460,8 +2453,9 @@ class WebDAVClient(BaseNextcloudClient):
                 for file_id in batch
             )
             # Headroom over len(batch): a file mounted at two paths (shared to
-            # the user twice) returns one row per path.
-            limit = 2 * len(batch)
+            # the user twice) returns one row per path. The constant is for small
+            # batches: a lone id with two paths must not fill the page.
+            limit = 2 * len(batch) + FILE_ID_HEADROOM
             page = await self.search_files(
                 scope="",
                 where_conditions=matches

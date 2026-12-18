@@ -210,7 +210,7 @@ jobs:
           # Version-specific image pins — Renovate updates these via customManagers in renovate.json
           # Each entry is pinned to its major version (e.g., NC 33 only gets 33.x updates)
           - nextcloud_version: "33"
-            nextcloud_image: "docker.io/library/nextcloud:33.0.12@sha256:c16ee8a9b79aaa688dc8516ca4d145d221ba52c42d66a14f134c1270c9c0e110"
+            nextcloud_image: "docker.io/library/nextcloud:33.0.12@sha256:1438206659a6390734e22dcc4479d40799fae705624657446d431cb4d4e20100"
           # NOTE: the nc34 lanes are EXPECTED TO FAIL until Astrolabe publishes an
           # NC-34-compatible release to the app store. cbcoutinho/astrolabe#242
           # (max-version="34") is merged but not yet released, so
@@ -224,7 +224,7 @@ jobs:
           - nextcloud_version: "34"
             nextcloud_image: "docker.io/library/nextcloud:34.0.7@sha256:c1f9b4d0b171a3ee88a00ee041a4067a0de72b1aba71bbd9a42e1ddaff189b36"
           - nextcloud_version: "35"
-            nextcloud_image: "docker.io/library/nextcloud:35.0.4@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0"
+            nextcloud_image: "docker.io/library/nextcloud:35.0.4@sha256:f6a9c35b078014877187a1c24d6687a89b19da91ddaad8c0afd23c1ae2a3b046"
 
           # Mode-specific properties
           - mode: single-user

@@ -52,12 +52,9 @@ from .availability import (
     slot_to_dict,
     to_aware,
 )
-from .calendar_create import (
-    normalize_creation_uid,
-    save_todo_create_only,
-)
+from .calendar_create import normalize_creation_uid, save_todo_create_only
 from .dav_errors import DavPreconditionFailed
-from .dav_urls import encode_dav_url
+from .dav_urls import encode_dav_url, is_valid_principal_id
 from .entity_tag import StrongEntityTagError, require_strong_entity_tag
 from .http import USER_AGENT
 
@@ -747,7 +744,7 @@ class CalendarClient:
             if principal_url is None:
                 raise ValueError("CalDAV principal discovery returned no URL")
             principal_id = unquote(str(principal_url).rstrip("/").split("/")[-1])
-            if principal_id:
+            if is_valid_principal_id(principal_id):
                 self._calendar_home_url = (
                     f"{self.base_url}/remote.php/dav/calendars/{principal_id}/"
                 )

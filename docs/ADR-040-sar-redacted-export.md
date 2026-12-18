@@ -3,11 +3,16 @@
 ## Status
 
 Proposed — 2026-09-24; partially superseded by
-[ADR-041](ADR-041-document-basket.md) (proposed). Replaces an earlier,
+[ADR-041](ADR-041-document-basket.md), itself superseded by
+[ADR-046](ADR-046-basket-workflows.md) (both proposed). Replaces an earlier,
 unmerged design that redacted every search and read surface at read time.
 
 ADR-041 supersedes the case model and surfaces: a case becomes a basket of
 kind `sar_redact`. The archive and redaction rules here still apply.
+
+Since then a request is kept in the server's database, on the plugin's own tools
+(`sar_request_*`) and page. The case file, the status file, the `sar_case_*`
+tools and `/api/v1/sar/cases` described below were removed.
 
 ## Context
 
@@ -133,7 +138,8 @@ as the calling user:
 | Search for the case, with the search page's filters; logged with them | `sar_case_search` | `POST /api/v1/sar/cases/{id}/search` (the `/api/v1/search` body) |
 
 Every operation needs the `sar.read` (list, get) or `sar.write` (everything
-else) scope, on the MCP token or the bearer token of the HTTP routes. Exporting
+else) scope, on the MCP token or the bearer token of the HTTP routes, and in the
+user's stored app-password scopes under Login Flow v2. Exporting
 personal data about someone is its own grant, not a side effect of file access:
 the tools also keep their underlying scopes (`files.*`, `semantic.read` for
 search and export), so a SAR scope never widens what can be read. The SAR

@@ -10,6 +10,7 @@ import base64
 import logging
 import re
 from collections import Counter
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
@@ -220,7 +221,7 @@ async def sar_detect_personal_data(ctx: Context, file_id: int) -> CallToolResult
         names, addresses = await detect_entities(await get_ner_client(settings), texts)
         items = detected_terms(texts, names, addresses)
         staging = await anyio.to_thread.run_sync(
-            stage, data, items, MAX_REGIONS, MIN_TERM_CHARS
+            partial(stage, whole_words=True), data, items, MAX_REGIONS, MIN_TERM_CHARS
         )
     except NerError:
         logger.warning("NER failed for file %s", file_id, exc_info=True)
@@ -561,7 +562,7 @@ async def sar_open_redaction(
     if etag is not None:
         # The regions were found in these bytes; saving checks against them.
         structured["etag"] = etag
-    can_save, _missing = check_scopes(ctx, *SAVE_SCOPES)
+    can_save, _missing = await check_scopes(ctx, *SAVE_SCOPES)
     structured |= {
         "staged_regions": staging.regions if staging else [],
         "review": review.model_dump(exclude_none=True) if review else None,

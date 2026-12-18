@@ -22,6 +22,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from nextcloud_mcp_server.auth.scope_authorization import _get_stored_scopes
 from nextcloud_mcp_server.config import Settings, get_settings
 from nextcloud_mcp_server.config_validators import AuthMode, detect_auth_mode
 from nextcloud_mcp_server.features import rerank_available
@@ -247,8 +248,9 @@ async def require_admin_scope(request: Request) -> str:
 
 async def authenticate(request: Request, *scopes: str) -> str | JSONResponse:
     """The bearer token's user, or the response to return instead: a 401 (no
-    valid token) or a 403 (the token lacks one of ``scopes``), as
-    ``{"error", "message"}``. For plugin routes, which authenticate their own
+    valid token) or a 403 (the token, or under Login Flow v2 the user's stored
+    app-password scopes, lack one of ``scopes``), as ``{"error", "message"}``.
+    For plugin routes, which authenticate their own
     requests; authorizing access to a particular resource stays the caller's
     job (see :func:`validate_token_and_get_user`)."""
     try:
@@ -263,6 +265,20 @@ async def authenticate(request: Request, *scopes: str) -> str | JSONResponse:
             status_code=401,
         )
     granted = validated.get("scopes") or []
+    if scopes and get_settings().enable_login_flow:
+        # Second layer, as in require_scopes: the scopes stored with the user's
+        # app password narrow the token's ("all" adds no restriction).
+        stored = await _get_stored_scopes(user_id)
+        if stored is None:
+            return JSONResponse(
+                {
+                    "error": "not_provisioned",
+                    "message": "Nextcloud access is not provisioned for this user",
+                },
+                status_code=403,
+            )
+        if stored != "all":
+            granted = [s for s in granted if s in stored]
     if missing := [s for s in scopes if s not in granted]:
         return JSONResponse(
             {
@@ -272,6 +288,39 @@ async def authenticate(request: Request, *scopes: str) -> str | JSONResponse:
             status_code=403,
         )
     return user_id
+
+
+async def search_scope_refusal(
+    request: Request, user_id: str, validated: dict[str, Any]
+) -> JSONResponse | None:
+    """The 403 for a caller who may not search the index, or None.
+
+    The search routes need ``semantic.read``, as ``nc_semantic_search`` does.
+    Under Login Flow v2 a stored app-password scope list without it refuses. A
+    user with no stored app password is let through: those routes serve them a
+    search of their own documents.
+    """
+    if "semantic.read" not in (validated.get("scopes") or []):
+        # shortcut: logged, not refused, because released Astrolabe versions
+        # request no extra scopes for search. Refuse once they ask for it.
+        logger.info(
+            "%s: the token of client %s lacks semantic.read; a later version "
+            "will refuse it",
+            request.url.path,
+            validated.get("client_id"),
+        )
+    if not get_settings().enable_login_flow:
+        return None
+    stored = await _get_stored_scopes(user_id)
+    if stored is None or stored == "all" or "semantic.read" in stored:
+        return None
+    return JSONResponse(
+        {
+            "error": "insufficient_scope",
+            "message": "this needs the semantic.read scope",
+        },
+        status_code=403,
+    )
 
 
 def _sanitize_error_for_client(error: Exception, context: str = "") -> str:
@@ -348,7 +397,7 @@ def _validate_query_string(query: str, max_length: int = 10000) -> None:
 
 def _plugin_availability(settings: Settings, served: bool) -> dict[str, bool]:
     """``<name>_available`` for every installed plugin, e.g. ``sar_available``
-    for /api/v1/sar/cases (ADR-040). Present even when false, like
+    for subject access requests (ADR-040). Present even when false, like
     ``rerank_available``, so Astrolabe can hide a plugin's UI.
 
     Unlike the startup callers (DCR scopes, tool registration), which let a
@@ -442,6 +491,10 @@ async def get_server_status(request: Request) -> JSONResponse:
     # Plugin routes mount alongside the authenticated management API, hence
     # the provisioning gate.
     response_data |= _plugin_availability(settings, oauth_provisioning_available)
+    # Always false, whatever the plugin says: Astrolabe up to 0.61 opens its own
+    # SAR page when this is true, over routes this server no longer has, and
+    # hides it when false. Newer versions read the plugin's launch tool instead.
+    response_data["sar_available"] = False
     if oauth_provisioning_available:
         # Provide IdP discovery information for NC PHP app
         oidc_config = {}
