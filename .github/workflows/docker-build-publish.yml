@@ -220,6 +220,14 @@ jobs:
             org.opencontainers.image.title=nextcloud-mcp-server
             org.opencontainers.image.description=Nextcloud MCP Server Personal Edition with community-supported Multi-user compatibility
 
+      - name: Retain verified Python distributions for release attachment
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-distributions-${{ env.PACKAGE_TAG }}
+          path: package-source/publication-dist/*
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Record immutable package digest
         run: |
           {
