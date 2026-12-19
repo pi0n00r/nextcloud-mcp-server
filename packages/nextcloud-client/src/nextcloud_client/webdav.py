@@ -560,7 +560,10 @@ class WebDAVClient(BaseNextcloudClient):
         for attempt in range(1, WEBDAV_GET_MAX_ATTEMPTS + 1):
             try:
                 response = await self._make_request(
-                    "GET", webdav_path, headers=_RESOURCE_GET_HEADERS, max_response_bytes=None
+                    "GET",
+                    webdav_path,
+                    headers=_RESOURCE_GET_HEADERS,
+                    max_response_bytes=None,
                 )
                 response.raise_for_status()
                 return response, _read_complete_body(response, label)
