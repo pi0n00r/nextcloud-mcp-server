@@ -65,7 +65,7 @@ automation:
 | **Transports** | Streamable HTTP and stdio |
 | **Latest Multi-User and Personal source release** | `v2.15.0` (application `0.272.0`): upstream 0.272.0 catch-up and sharee-search correction |
 | **Latest Multi-User and Personal package** | `ghcr.io/pi0n00r/nextcloud-mcp-server:v2.15.0` (application `0.272.0`) |
-| **Stable line** | `v1.12.22` (application `0.212.0`) |
+| **Stable line** | `v1.12.23` (application `0.212.0`) |
 | **Architectures** | `linux/amd64`, `linux/arm64` |
 | **Authentication** | Nextcloud app password |
 | **Operations** | Liveness/readiness probes, Prometheus metrics, OpenTelemetry |
