@@ -282,10 +282,11 @@ async def _verify_files(
     async with semaphore:
         try:
             tagged_files, tagged_folders = await _tagged_index_items(client, settings)
-            # {doc_id: path} of the results the user can reach. Directly-tagged
-            # files already carry their path, so only the rest — candidates for
-            # folder inheritance — need the SEARCH, and none do without folders.
-            visible = {i: tagged_files[i] for i in valid_ids if i in tagged_files}
+            # Keep every discovered path for each file id. A second mount of
+            # the same file may lie under an excluded folder.
+            visible = {i: [tagged_files[i]] for i in valid_ids if i in tagged_files}
+            direct = sorted(int(i) for i in visible)
+            paths: dict[str, list[str]] = {}
             pending = sorted(int(i) for i in valid_ids - visible.keys())
             if tagged_folders and pending:
                 for row in await client.webdav.find_files_by_ids(pending):
@@ -293,14 +294,13 @@ async def _verify_files(
                     path = row.get("path", "")
                     # A row without a fileid is skipped rather than raising:
                     # a KeyError would fail the whole page open.
-                    if (
-                        file_id is not None
-                        and row.get("content_type", "").startswith(
-                            settings.indexable_mime_types
-                        )
-                        and _under_any(path, tagged_folders)
-                    ):
-                        visible[str(file_id)] = path
+                    if file_id is None:
+                        continue
+                    paths.setdefault(str(file_id), []).append(path)
+                    if row.get("content_type", "").startswith(
+                        settings.indexable_mime_types
+                    ) and _under_any(path, tagged_folders):
+                        visible[str(file_id)] = paths[str(file_id)]
         except Exception as e:
             logger.warning(
                 "Error checking index tags for file verification: %s; keeping "
@@ -323,13 +323,24 @@ async def _verify_files(
                     "proceeding without exclusion filter",
                     e,
                 )
+            if excluded_paths and direct:
+                try:
+                    for row in await client.webdav.find_files_by_ids(direct):
+                        if str(row.get("file_id")) in visible:
+                            visible[str(row["file_id"])].append(row.get("path", ""))
+                except Exception as e:
+                    logger.warning(
+                        "Path lookup failed during verification (%s); checking "
+                        "EXCLUDED_TAGS against one path per file",
+                        e,
+                    )
 
     # A valid id absent from `visible` is untagged/deleted/unshared — drop it
     # and let the caller schedule eviction.
     accessible.update(
         doc_id
-        for doc_id, path in visible.items()
-        if not is_path_excluded(path, excluded_paths)
+        for doc_id, file_paths in visible.items()
+        if not any(is_path_excluded(path, excluded_paths) for path in file_paths)
     )
     return accessible
 

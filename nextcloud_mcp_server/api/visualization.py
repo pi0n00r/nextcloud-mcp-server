@@ -344,6 +344,14 @@ async def _search_with_acl(
             )
         results = await execute(None, None)
         record_search_stage("http", "retrieve", anyio.current_time() - retrieve_start)
+        # Without a provisioned client, the file tag policy cannot be
+        # resolved. Withhold file text rather than bypass EXCLUDED_TAGS.
+        from nextcloud_mcp_server.server.tag_exclusion import (  # noqa: PLC0415
+            get_excluded_tag_names,
+        )
+
+        if get_excluded_tag_names():
+            results = [result for result in results if result.doc_type != "file"]
     else:
         async with nc_client:
             # Expand to owners who shared content with the caller (same as the
