@@ -70,7 +70,12 @@ jobs:
           fi
           mkdir package-context
           git -C package-source archive HEAD | tar -x -C package-context
-          install -m 0644 Dockerfile package-context/Dockerfile
+          # Maintenance 1.12.x has its own workspace layout and Dockerfile.
+          # Preserve it; the current-line Dockerfile expects plugin files that
+          # do not exist in the stable maintenance source.
+          if [[ "$PACKAGE_TAG" != v1.12.* ]]; then
+            install -m 0644 Dockerfile package-context/Dockerfile
+          fi
           install -m 0644 scripts/check_publication_identity.py \
             package-context/scripts/check_publication_identity.py
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
