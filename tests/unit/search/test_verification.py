@@ -1,3 +1,8 @@
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Project=Bridgette
+# AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+
 """Unit tests for verify-on-read (ADR-019)."""
 
 from types import SimpleNamespace
@@ -1580,3 +1585,19 @@ async def test_verify_mail_keeps_results_when_the_filter_cannot_resolve(mocker):
 
     assert result == {"10", "20"}
     list_messages.assert_not_awaited()
+
+
+@pytest.mark.unit
+async def test_verify_files_checks_every_mount_path_for_exclusion(mocker):
+    """A directly tagged file is hidden if another mount is excluded."""
+    _patch_excluded(mocker, {"Secret"})
+    client = _file_client(
+        mocker,
+        tagged=[_tagged_file(100, "/Documents/foo.pdf")],
+        in_tree=[_tree_row(100, "Secret/foo.pdf")],
+    )
+
+    result = await _verify_files(client, [_make_result(100, doc_type="file")], _sem())
+
+    assert result == set()
+    client.webdav.find_files_by_ids.assert_awaited_once_with([100])

@@ -1,3 +1,8 @@
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Project=Bridgette
+# AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+
 """Unit tests for processor._reconcile_tag_event.
 
 A SystemTag MapperEvent enqueues a file task with only a fileid (file_path is
@@ -123,3 +128,24 @@ async def test_reconcile_treats_absent_size_as_unknown():
     await _reconcile_tag_event(task, nc_client)
 
     assert task.size_bytes is None, "unknown size falls back to the post-download guard"
+
+
+@pytest.mark.unit
+async def test_reconcile_excluded_tagged_file_becomes_delete(monkeypatch):
+    """A webhook cannot re-index a file hidden by EXCLUDED_TAGS."""
+    from nextcloud_mcp_server.vector import processor
+
+    nc_client = MagicMock()
+    nc_client.find_files_by_tag = AsyncMock(
+        return_value=[{"id": "478087", "path": "/alice/files/Private/report.pdf"}]
+    )
+    monkeypatch.setattr(processor, "get_excluded_tag_names", lambda: ["private"])
+    excluded = AsyncMock(return_value={"alice/files/Private"})
+    monkeypatch.setattr(processor, "get_excluded_file_paths", excluded)
+
+    task = _tag_task()
+    await _reconcile_tag_event(task, nc_client)
+
+    assert task.operation == "delete"
+    assert task.file_path is None
+    excluded.assert_awaited_once_with(nc_client.webdav)

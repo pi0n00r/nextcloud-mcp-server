@@ -1,3 +1,8 @@
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Project=Bridgette
+# AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+
 """
 Unit tests for Management API chunk-context endpoint.
 
@@ -20,6 +25,16 @@ from nextcloud_mcp_server.api.visualization import get_chunk_context
 from nextcloud_mcp_server.vector.oauth_sync import NotProvisionedError
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def isolate_search_scope_guard(monkeypatch):
+    # These endpoint tests exercise parameter and credential handling. The
+    # separate test_search_scopes suite exercises the stored-scope guard.
+    monkeypatch.setattr(
+        "nextcloud_mcp_server.api.visualization.search_scope_refusal",
+        AsyncMock(return_value=None),
+    )
 
 
 def create_test_app():
@@ -62,7 +77,7 @@ class TestChunkContextParameterValidation:
         with patch(
             "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
             new_callable=AsyncMock,
-            return_value=("testuser", True),
+            return_value=("testuser", {}),
         ):
             app = create_test_app()
             client = TestClient(app)
@@ -80,7 +95,7 @@ class TestChunkContextParameterValidation:
         with patch(
             "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
             new_callable=AsyncMock,
-            return_value=("testuser", True),
+            return_value=("testuser", {}),
         ):
             app = create_test_app()
             client = TestClient(app)
@@ -97,7 +112,7 @@ class TestChunkContextParameterValidation:
         with patch(
             "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
             new_callable=AsyncMock,
-            return_value=("testuser", True),
+            return_value=("testuser", {}),
         ):
             app = create_test_app()
             client = TestClient(app)
@@ -164,7 +179,7 @@ class TestChunkContextCredentialPath:
             patch(
                 "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
                 new_callable=AsyncMock,
-                return_value=("testuser", True),
+                return_value=("testuser", {}),
             ),
             patch(
                 "nextcloud_mcp_server.api.visualization.get_user_client_basic_auth",
@@ -204,7 +219,7 @@ class TestChunkContextCredentialPath:
             patch(
                 "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
                 new_callable=AsyncMock,
-                return_value=("testuser", True),
+                return_value=("testuser", {}),
             ),
             patch(
                 "nextcloud_mcp_server.api.visualization.get_user_client_basic_auth",
@@ -234,7 +249,7 @@ class TestChunkContextCredentialPath:
             patch(
                 "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
                 new_callable=AsyncMock,
-                return_value=("testuser", True),
+                return_value=("testuser", {}),
             ),
             patch(
                 "nextcloud_mcp_server.api.visualization.get_user_client_basic_auth",
@@ -272,7 +287,7 @@ class TestChunkContextCredentialPath:
             patch(
                 "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
                 new_callable=AsyncMock,
-                return_value=("testuser", True),
+                return_value=("testuser", {}),
             ),
             patch(
                 "nextcloud_mcp_server.api.visualization.get_user_client_basic_auth",
@@ -320,7 +335,7 @@ class TestChunkContextParameterForwarding:
             patch(
                 "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
                 new_callable=AsyncMock,
-                return_value=("testuser", True),
+                return_value=("testuser", {}),
             ),
             patch(
                 "nextcloud_mcp_server.api.visualization.get_user_client_basic_auth",
@@ -361,7 +376,7 @@ class TestChunkContextConfigErrors:
         with patch(
             "nextcloud_mcp_server.api.visualization.validate_token_and_get_user",
             new_callable=AsyncMock,
-            return_value=("testuser", True),
+            return_value=("testuser", {}),
         ):
             app = create_test_app()
             app.state.oauth_context = {"config": {"nextcloud_host": ""}}

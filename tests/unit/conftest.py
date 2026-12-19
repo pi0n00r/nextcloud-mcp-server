@@ -1,3 +1,8 @@
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Project=Bridgette
+# AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+
 """Unit test configuration — shared fixtures for all unit tests."""
 
 from pathlib import Path
@@ -43,6 +48,22 @@ def metric_sample():
         return REGISTRY.get_sample_value(name, labels) or 0.0
 
     return _sample
+
+
+@pytest.fixture(autouse=True)
+def _http_search_scope_without_saved_password(_reload_dynaconf_after_test):
+    """Existing search-route tests default to no stored app password.
+
+    Tests of stored-scope authorization replace this mock explicitly. This
+    avoids consulting a real encrypted credential store in unrelated unit tests.
+    The config reload fixture must outlive this patch cleanup.
+    """
+    from unittest.mock import AsyncMock, patch
+
+    from nextcloud_mcp_server.api import management
+
+    with patch.object(management, "_get_stored_scopes", AsyncMock(return_value=None)):
+        yield
 
 
 @pytest.fixture(autouse=True)
