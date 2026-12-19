@@ -243,7 +243,7 @@ class SharingClient(BaseNextcloudClient):
                 "shareType[]": share_types,
             },
         )
-        data = _ocs_data(response.json()) or {}
+        data = ocs_data(response.json()) or {}
         exact = data.pop("exact", None) or {}
         return [
             {
