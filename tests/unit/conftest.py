@@ -51,17 +51,19 @@ def metric_sample():
 
 
 @pytest.fixture(autouse=True)
-def _http_search_scope_without_saved_password(monkeypatch):
+def _http_search_scope_without_saved_password(_reload_dynaconf_after_test):
     """Existing search-route tests default to no stored app password.
 
     Tests of stored-scope authorization replace this mock explicitly. This
     avoids consulting a real encrypted credential store in unrelated unit tests.
+    The config reload fixture must outlive this patch cleanup.
     """
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, patch
 
     from nextcloud_mcp_server.api import management
 
-    monkeypatch.setattr(management, "_get_stored_scopes", AsyncMock(return_value=None))
+    with patch.object(management, "_get_stored_scopes", AsyncMock(return_value=None)):
+        yield
 
 
 @pytest.fixture(autouse=True)
