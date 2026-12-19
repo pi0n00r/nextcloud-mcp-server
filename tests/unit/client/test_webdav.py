@@ -11,7 +11,6 @@
 # AI-NOTICE:Scope=file
 # AI-NOTICE:Contact=https://AImends.bajaj.com/
 
-
 import xml.etree.ElementTree as ET
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import quote, unquote
