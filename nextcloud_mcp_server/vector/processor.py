@@ -71,6 +71,11 @@ from nextcloud_mcp_server.observability.metrics import (
 from nextcloud_mcp_server.observability.tracing import trace_operation
 from nextcloud_mcp_server.providers import get_bm25_service, get_provider
 from nextcloud_mcp_server.search.pdf_highlighter import PDFHighlighter
+from nextcloud_mcp_server.server.tag_exclusion import (
+    get_excluded_file_paths,
+    get_excluded_tag_names,
+    is_path_excluded,
+)
 from nextcloud_mcp_server.usage import UsageEvent, UsageEventStore
 from nextcloud_mcp_server.utils.validation import is_valid_nextcloud_doc_id
 from nextcloud_mcp_server.vector import payload_keys
@@ -885,11 +890,21 @@ async def _reconcile_tag_event(
         (f for f in tagged if str(f.get("id")) == str(doc_task.doc_id)),
         None,
     )
+    if match is not None and get_excluded_tag_names():
+        # Webhook events bypass the scheduled scanner exclusion filter.
+        # Apply the same rule before allowing them to re-index a hidden file.
+        try:
+            excluded_paths = await get_excluded_file_paths(nc_client.webdav)
+        except Exception as exc:
+            logger.warning("EXCLUDED_TAGS lookup failed during webhook reconcile: %s", exc)
+            excluded_paths = set()
+        if is_path_excluded(match.get("path", ""), excluded_paths):
+            match = None
 
     if match is None:
         doc_task.operation = "delete"
         logger.info(
-            "Tag reconcile: file %s carries no index tag; releasing for %s",
+            "Tag reconcile: file %s carries no index tag or is excluded; releasing for %s",
             doc_task.doc_id,
             doc_task.user_id,
         )

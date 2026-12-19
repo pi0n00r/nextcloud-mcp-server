@@ -1,3 +1,8 @@
+# AI-NOTICE:Schema-Version=0.1
+# AI-NOTICE:License=AGPL-3.0-or-later
+# AI-NOTICE:Project=Bridgette
+# AI-NOTICE:Repository=https://github.com/pi0n00r/nextcloud-mcp-server
+
 """Management API endpoints for Nextcloud PHP app integration.
 
 ADR-018: Provides REST API endpoints for the Nextcloud PHP app to query:
