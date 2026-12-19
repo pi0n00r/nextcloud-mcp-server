@@ -22,6 +22,16 @@ from nextcloud_mcp_server.vector.oauth_sync import NotProvisionedError
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolate_search_scope_guard(monkeypatch):
+    # These endpoint tests exercise parameter and credential handling. The
+    # separate test_search_scopes suite exercises the stored-scope guard.
+    monkeypatch.setattr(
+        "nextcloud_mcp_server.api.visualization.search_scope_refusal",
+        AsyncMock(return_value=None),
+    )
+
+
 def create_test_app():
     """Create a test Starlette app with the chunk-context endpoint."""
     app = Starlette(
