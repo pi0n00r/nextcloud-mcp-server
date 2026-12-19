@@ -129,6 +129,7 @@ async def test_reconcile_treats_absent_size_as_unknown():
 
     assert task.size_bytes is None, "unknown size falls back to the post-download guard"
 
+
 @pytest.mark.unit
 async def test_reconcile_excluded_tagged_file_becomes_delete(monkeypatch):
     """A webhook cannot re-index a file hidden by EXCLUDED_TAGS."""

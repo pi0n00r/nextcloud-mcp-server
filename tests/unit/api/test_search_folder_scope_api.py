@@ -69,7 +69,9 @@ def _post(path: str, get_fileid=None, provisioned: bool = True):
 
     with (
         patch(f"{_MOD}.get_settings", return_value=_settings()),
-        patch("nextcloud_mcp_server.api.management.get_settings", return_value=_settings()),
+        patch(
+            "nextcloud_mcp_server.api.management.get_settings", return_value=_settings()
+        ),
         patch(
             f"{_MOD}.validate_token_and_get_user",
             new=AsyncMock(return_value=("alice", {})),
@@ -122,24 +124,40 @@ def test_unprovisioned_caller_keeps_unresolved_scope(path) -> None:
     assert search.await_args.kwargs["path_prefix_folder_ids"] is None
 
 
-@pytest.mark.parametrize("excluded,expected", [({"Private"}, ["note"]), (set(), ["file", "note"])])
-async def test_unprovisioned_search_respects_file_tag_policy(mocker, excluded, expected):
+@pytest.mark.parametrize(
+    "excluded,expected", [({"Private"}, ["note"]), (set(), ["file", "note"])]
+)
+async def test_unprovisioned_search_respects_file_tag_policy(
+    mocker, excluded, expected
+):
     """Do not expose indexed file text when tag policy cannot be checked."""
     from nextcloud_mcp_server.api import visualization
     from nextcloud_mcp_server.search.algorithms import SearchResult
 
     request = MagicMock()
-    request.app.state.oauth_context = {"config": {"nextcloud_host": "https://nc.example"}}
-    file_result = SearchResult(id="1", doc_type="file", title="file", excerpt="", score=0.9)
-    note_result = SearchResult(id="2", doc_type="note", title="note", excerpt="", score=0.8)
+    request.app.state.oauth_context = {
+        "config": {"nextcloud_host": "https://nc.example"}
+    }
+    file_result = SearchResult(
+        id="1", doc_type="file", title="file", excerpt="", score=0.9
+    )
+    note_result = SearchResult(
+        id="2", doc_type="note", title="note", excerpt="", score=0.8
+    )
     execute = AsyncMock(return_value=[file_result, note_result])
     with (
-        patch(f"{_MOD}.get_user_client_basic_auth",
-              new=AsyncMock(side_effect=NotProvisionedError("alice"))),
-        patch("nextcloud_mcp_server.server.tag_exclusion.get_excluded_tag_names",
-              return_value=excluded),
+        patch(
+            f"{_MOD}.get_user_client_basic_auth",
+            new=AsyncMock(side_effect=NotProvisionedError("alice")),
+        ),
+        patch(
+            "nextcloud_mcp_server.server.tag_exclusion.get_excluded_tag_names",
+            return_value=excluded,
+        ),
     ):
-        results, dropped = await visualization._search_with_acl(request, "alice", execute)
+        results, dropped = await visualization._search_with_acl(
+            request, "alice", execute
+        )
     assert [result.doc_type for result in results] == expected
     assert dropped == 0
     execute.assert_awaited_once_with(None, None)

@@ -896,7 +896,9 @@ async def _reconcile_tag_event(
         try:
             excluded_paths = await get_excluded_file_paths(nc_client.webdav)
         except Exception as exc:
-            logger.warning("EXCLUDED_TAGS lookup failed during webhook reconcile: %s", exc)
+            logger.warning(
+                "EXCLUDED_TAGS lookup failed during webhook reconcile: %s", exc
+            )
             excluded_paths = set()
         if is_path_excluded(match.get("path", ""), excluded_paths):
             match = None

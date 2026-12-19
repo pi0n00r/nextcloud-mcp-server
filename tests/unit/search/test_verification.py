@@ -1586,6 +1586,7 @@ async def test_verify_mail_keeps_results_when_the_filter_cannot_resolve(mocker):
     assert result == {"10", "20"}
     list_messages.assert_not_awaited()
 
+
 @pytest.mark.unit
 async def test_verify_files_checks_every_mount_path_for_exclusion(mocker):
     """A directly tagged file is hidden if another mount is excluded."""
